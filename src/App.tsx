@@ -8,14 +8,16 @@ export function App() {
 
   return (
     <div className="relative h-full w-full bg-bg">
-      {selectedHost ? (
+      <HomeScreen
+        isVisible={!selectedHost}
+        onSelectHost={setSelectedHost}
+      />
+      {selectedHost && (
         <DeviceScreen
           key={`${selectedHost.name}-${selectedHost.address}`}
           host={selectedHost}
           onBack={() => setSelectedHost(null)}
         />
-      ) : (
-        <HomeScreen onSelectHost={setSelectedHost} />
       )}
     </div>
   );

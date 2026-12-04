@@ -7,10 +7,11 @@ import { HomeHeader } from "../components/home/HomeHeader";
 import { SearchingState } from "../components/home/SearchingState";
 
 interface HomeScreenProps {
+  isVisible: boolean;
   onSelectHost: (host: RdeskHost) => void;
 }
 
-export function HomeScreen({ onSelectHost }: HomeScreenProps) {
+export function HomeScreen({ isVisible, onSelectHost }: HomeScreenProps) {
   const [hosts, setHosts] = useState<RdeskHost[]>([]);
   const [hasError, setHasError] = useState(false);
   const [isRescanning, setIsRescanning] = useState(false);
@@ -50,7 +51,11 @@ export function HomeScreen({ onSelectHost }: HomeScreenProps) {
   }, [runDiscovery]);
 
   return (
-    <div className="animate-screen-in absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto bg-bg pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+    <div
+      className={`animate-screen-in absolute inset-0 flex-col overflow-x-hidden overflow-y-auto bg-bg pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] ${
+        isVisible ? "flex" : "hidden"
+      }`}
+    >
       <HomeHeader
         count={hosts.length}
         hasError={hasError}
