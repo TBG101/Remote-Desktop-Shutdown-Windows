@@ -6,6 +6,7 @@ mod commands;
 mod discovery;
 mod network;
 mod platform;
+mod transfer;
 mod tray;
 mod control;
 
@@ -15,8 +16,17 @@ fn main() {
         Err(_) => panic!("Couldn't get hostname"),
     };
 
-    if let Err(err) = discovery::advertise::advertise(&hostname) {
+    let transfer_server = transfer::server::bind_server().ok();
+    let transfer_port = transfer_server.as_ref().map(|(_, port)| *port);
+
+    if let Err(_err) = discovery::advertise::advertise(&hostname, transfer_port) {
         // TODO: Log errors
+    }
+
+    if let Some((server, _port)) = transfer_server {
+        thread::spawn(move || {
+            transfer::server::run_server(server);
+        });
     }
 
     thread::spawn(move || {
