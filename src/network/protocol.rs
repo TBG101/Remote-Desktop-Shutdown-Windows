@@ -31,6 +31,7 @@ pub fn handle_packet(
 fn dispatch(cmd: Command, payload: &[u8]) -> io::Result<()> {
     match cmd {
         Command::Shutdown | Command::ShutdownAll => commands::shutdown::shutdown(),
+        Command::Reboot => commands::reboot::reboot(),
 
         Command::MouseMove => {
             let p: MouseMove = payload::decode(payload)?;

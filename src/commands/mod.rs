@@ -1,2 +1,3 @@
-pub mod shutdown;
 pub mod hostname;
+pub mod reboot;
+pub mod shutdown;

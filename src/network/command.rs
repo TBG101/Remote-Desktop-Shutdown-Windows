@@ -8,6 +8,7 @@ pub enum Command {
     MouseScroll = 0x05,
     Volume = 0x06,
     Media = 0x07,
+    Reboot = 0x08,
 }
 
 impl TryFrom<u8> for Command {
@@ -22,7 +23,23 @@ impl TryFrom<u8> for Command {
             0x05 => Ok(Command::MouseScroll),
             0x06 => Ok(Command::Volume),
             0x07 => Ok(Command::Media),
+            0x08 => Ok(Command::Reboot),
             other => Err(other),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Command;
+
+    #[test]
+    fn parses_reboot_command() {
+        assert_eq!(Command::try_from(0x08), Ok(Command::Reboot));
+    }
+
+    #[test]
+    fn rejects_unknown_command() {
+        assert_eq!(Command::try_from(0xFF), Err(0xFF));
     }
 }
