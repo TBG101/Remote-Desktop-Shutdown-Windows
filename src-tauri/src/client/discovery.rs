@@ -1,0 +1,139 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+use mdns_sd::{ServiceDaemon, ServiceEvent};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::client::models::RdeskHost;
+
+const SERVICE_TYPE: &str = "_rdesk._udp.local.";
+
+pub struct DiscoveryState {
+    inner: Arc<Mutex<DiscoveryInner>>,
+}
+
+struct DiscoveryInner {
+    daemon: Option<ServiceDaemon>,
+    hosts: HashMap<String, RdeskHost>,
+    generation: u64,
+}
+
+impl DiscoveryState {
+    pub fn new() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(DiscoveryInner {
+                daemon: None,
+                hosts: HashMap::new(),
+                generation: 0,
+            })),
+        }
+    }
+
+    fn stop_locked(inner: &mut DiscoveryInner) {
+        inner.generation = inner.generation.wrapping_add(1);
+        inner.hosts.clear();
+        if let Some(daemon) = inner.daemon.take() {
+            let _ = daemon.stop_browse(SERVICE_TYPE);
+            let _ = daemon.shutdown();
+        }
+    }
+}
+
+fn sorted_hosts(map: &HashMap<String, RdeskHost>) -> Vec<RdeskHost> {
+    let mut list: Vec<RdeskHost> = map.values().cloned().collect();
+    list.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.address.cmp(&b.address)));
+    list
+}
+
+fn clean_instance_name(fullname: &str) -> String {
+    fullname
+        .strip_suffix("._rdesk._udp.local.")
+        .or_else(|| fullname.strip_suffix('.'))
+        .unwrap_or(fullname)
+        .to_string()
+}
+
+#[tauri::command]
+pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Result<(), String> {
+    let daemon = ServiceDaemon::new().map_err(|e| format!("Failed to start mDNS daemon: {e}"))?;
+    let receiver = daemon
+        .browse(SERVICE_TYPE)
+        .map_err(|e| format!("Failed to browse mDNS service: {e}"))?;
+
+    let generation = {
+        let mut guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
+        DiscoveryState::stop_locked(&mut guard);
+        guard.daemon = Some(daemon);
+        guard.generation
+    };
+
+    let _ = app.emit("hosts-updated", Vec::<RdeskHost>::new());
+
+    let inner = Arc::clone(&state.inner);
+    thread::spawn(move || {
+        while let Ok(event) = receiver.recv() {
+            let mut guard = match inner.lock() {
+                Ok(g) => g,
+                Err(_) => break,
+            };
+            if guard.generation != generation {
+                break;
+            }
+
+            let changed = match event {
+                ServiceEvent::ServiceResolved(info) => {
+                    let address = info
+                        .get_addresses_v4()
+                        .into_iter()
+                        .next()
+                        .map(|ip| ip.to_string());
+
+                    if let Some(address) = address {
+                        let fullname = info.get_fullname().to_string();
+                        let name = clean_instance_name(&fullname);
+                        let transfer_port = info
+                            .get_property_val_str("transfer_port")
+                            .and_then(|s| s.parse::<u16>().ok());
+
+                        guard.hosts.insert(
+                            fullname,
+                            RdeskHost {
+                                name,
+                                address,
+                                port: info.get_port(),
+                                transfer_port,
+                            },
+                        );
+                        true
+                    } else {
+                        false
+                    }
+                }
+                ServiceEvent::ServiceRemoved(_, fullname) => guard.hosts.remove(&fullname).is_some(),
+                _ => false,
+            };
+
+            if changed {
+                let snapshot = sorted_hosts(&guard.hosts);
+                drop(guard);
+                let _ = app.emit("hosts-updated", snapshot);
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn stop_discovery(state: State<'_, DiscoveryState>) -> Result<(), String> {
+    let mut guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
+    DiscoveryState::stop_locked(&mut guard);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_hosts(state: State<'_, DiscoveryState>) -> Result<Vec<RdeskHost>, String> {
+    let guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
+    Ok(sorted_hosts(&guard.hosts))
+}

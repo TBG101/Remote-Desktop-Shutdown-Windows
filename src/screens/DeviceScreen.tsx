@@ -1,0 +1,328 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Power, RotateCcw } from "lucide-react";
+import {
+  cancelTransfer,
+  connectHost,
+  disconnectHost,
+  onTransferProgress,
+  pickFiles,
+  sendFiles,
+  sendKeyEvent,
+  sendKeyText,
+  sendMedia,
+  sendMouseClick,
+  sendMouseMove,
+  sendMouseScroll,
+  sendReboot,
+  sendShutdown,
+  sendVolume,
+} from "../api/tauri";
+import {
+  ClickAction,
+  KeyModifier,
+  MouseButton,
+  RemoteKey,
+  type MediaAction,
+  type RdeskHost,
+  type TransferProgress,
+  type VolumeAction,
+} from "../api/types";
+import { ConfirmDialog } from "../components/device/ConfirmDialog";
+import { DeviceHeader } from "../components/device/DeviceHeader";
+import { KeyboardAccessoryBar } from "../components/device/KeyboardAccessoryBar";
+import { MediaControlBar } from "../components/device/MediaControlBar";
+import { MouseActionsBar } from "../components/device/MouseActionsBar";
+import { ScrollStrip } from "../components/device/ScrollStrip";
+import { Touchpad } from "../components/device/Touchpad";
+import { TransferProgressDialog } from "../components/device/TransferProgressDialog";
+
+const SENTINEL = "\u200B";
+
+interface DeviceScreenProps {
+  host: RdeskHost;
+  onBack: () => void;
+}
+
+export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const [activeModifiers, setActiveModifiers] = useState<Set<KeyModifier>>(
+    () => new Set()
+  );
+  const [confirmKind, setConfirmKind] = useState<"shutdown" | "reboot" | null>(
+    null
+  );
+  const [transferProgress, setTransferProgress] =
+    useState<TransferProgress | null>(null);
+
+  const keyboardInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    connectHost(host.address, host.port).catch((err) => {
+      console.error("Failed to connect host:", err);
+    });
+
+    let unlisten: (() => void) | undefined;
+    onTransferProgress((progress) => {
+      setTransferProgress(progress);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    return () => {
+      unlisten?.();
+      disconnectHost().catch(() => {});
+    };
+  }, [host.address, host.port]);
+
+  const resetSentinel = useCallback(() => {
+    const input = keyboardInputRef.current;
+    if (!input) return;
+    input.value = SENTINEL;
+    input.setSelectionRange(1, 1);
+  }, []);
+
+  const toggleKeyboard = useCallback(() => {
+    setKeyboardOpen((prev) => {
+      const next = !prev;
+      if (!next) {
+        setActiveModifiers(new Set());
+        keyboardInputRef.current?.blur();
+      } else {
+        requestAnimationFrame(() => {
+          resetSentinel();
+          keyboardInputRef.current?.focus();
+        });
+      }
+      return next;
+    });
+  }, [resetSentinel]);
+
+  const toggleModifier = useCallback((modifier: KeyModifier) => {
+    setActiveModifiers((prev) => {
+      const next = new Set(prev);
+      if (next.has(modifier)) {
+        next.delete(modifier);
+      } else {
+        next.add(modifier);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSpecialKey = useCallback(
+    (key: RemoteKey) => {
+      const modifiers = Array.from(activeModifiers);
+      sendKeyEvent(key, { modifiers }).catch((err) =>
+        console.error("Key event failed:", err)
+      );
+      if (modifiers.length > 0) {
+        setActiveModifiers(new Set());
+      }
+    },
+    [activeModifiers]
+  );
+
+  const handleKeyboardChange = useCallback(
+    (value: string) => {
+      if (value.length === 0) {
+        handleSpecialKey(RemoteKey.Backspace);
+        resetSentinel();
+        return;
+      }
+
+      const typed = value.startsWith(SENTINEL)
+        ? value.slice(1)
+        : value.replaceAll(SENTINEL, "");
+
+      if (!typed) {
+        resetSentinel();
+        return;
+      }
+
+      const runes = Array.from(typed);
+      if (activeModifiers.size > 0 && runes.length === 1) {
+        const modifiers = Array.from(activeModifiers);
+        sendKeyEvent(RemoteKey.Char, {
+          char: typed,
+          modifiers,
+        }).catch((err) => console.error("Modified key failed:", err));
+        setActiveModifiers(new Set());
+      } else {
+        const parts = typed.split("\n");
+        parts.forEach((part, idx) => {
+          if (part.length > 0) {
+            sendKeyText(part).catch((err) =>
+              console.error("Key text failed:", err)
+            );
+          }
+          if (idx < parts.length - 1) {
+            sendKeyEvent(RemoteKey.Return).catch((err) =>
+              console.error("Return key failed:", err)
+            );
+          }
+        });
+      }
+
+      resetSentinel();
+    },
+    [activeModifiers, handleSpecialKey, resetSentinel]
+  );
+
+  const handleSendFiles = useCallback(async () => {
+    try {
+      const paths = await pickFiles();
+      if (paths.length === 0) return;
+      await sendFiles(host, paths);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setTransferProgress({
+        status: "error",
+        totalFiles: 0,
+        completedFiles: 0,
+        currentFileName: "",
+        bytesSent: 0,
+        totalBytes: 0,
+        errorMessage: message,
+      });
+    }
+  }, [host]);
+
+  return (
+    <div className="animate-screen-in absolute inset-0 flex flex-col gap-2.5 bg-bg px-3 pt-[calc(8px+env(safe-area-inset-top,0px))] pb-[calc(12px+env(safe-area-inset-bottom,0px))]">
+      <DeviceHeader
+        address={host.address}
+        keyboardOpen={keyboardOpen}
+        canSendFiles={host.transferPort != null}
+        onBack={onBack}
+        onToggleKeyboard={toggleKeyboard}
+        onSendFiles={handleSendFiles}
+        onReboot={() => setConfirmKind("reboot")}
+        onShutdown={() => setConfirmKind("shutdown")}
+      />
+
+      <MediaControlBar
+        onMedia={(action: MediaAction) =>
+          sendMedia(action).catch((err) =>
+            console.error("Media failed:", err)
+          )
+        }
+        onVolume={(action: VolumeAction) =>
+          sendVolume(action).catch((err) =>
+            console.error("Volume failed:", err)
+          )
+        }
+      />
+
+      <div className="flex min-h-0 flex-1 gap-2.5">
+        <Touchpad
+          onMove={(dx, dy) =>
+            sendMouseMove(dx, dy).catch((err) =>
+              console.error("Move failed:", err)
+            )
+          }
+          onTap={() =>
+            sendMouseClick(MouseButton.Left, ClickAction.Click).catch((err) =>
+              console.error("Tap click failed:", err)
+            )
+          }
+        />
+        <ScrollStrip
+          onScroll={(amount, axis) =>
+            sendMouseScroll(amount, axis).catch((err) =>
+              console.error("Scroll failed:", err)
+            )
+          }
+        />
+      </div>
+
+      {keyboardOpen ? (
+        <>
+          <input
+            ref={keyboardInputRef}
+            className="fixed bottom-0 -left-[9999px] h-px w-px border-none p-0 opacity-0"
+            type="text"
+            defaultValue={SENTINEL}
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="send"
+            onChange={(e) => handleKeyboardChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleSpecialKey(RemoteKey.Return);
+                resetSentinel();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                handleSpecialKey(RemoteKey.Escape);
+              }
+            }}
+          />
+          <KeyboardAccessoryBar
+            activeModifiers={activeModifiers}
+            onToggleModifier={toggleModifier}
+            onKey={handleSpecialKey}
+            onClose={toggleKeyboard}
+          />
+        </>
+      ) : (
+        <MouseActionsBar
+          onLeftDown={() =>
+            sendMouseClick(MouseButton.Left, ClickAction.Press).catch(() => {})
+          }
+          onLeftUp={() =>
+            sendMouseClick(MouseButton.Left, ClickAction.Release).catch(
+              () => {}
+            )
+          }
+          onMiddle={() =>
+            sendMouseClick(MouseButton.Middle, ClickAction.Click).catch(
+              () => {}
+            )
+          }
+          onRight={() =>
+            sendMouseClick(MouseButton.Right, ClickAction.Click).catch(() => {})
+          }
+        />
+      )}
+
+      <ConfirmDialog
+        open={confirmKind === "shutdown"}
+        icon={<Power size={26} />}
+        title="Shut down PC?"
+        description={`${host.address} will be turned off.`}
+        confirmLabel="Shut down"
+        tone="danger"
+        onCancel={() => setConfirmKind(null)}
+        onConfirm={() => {
+          setConfirmKind(null);
+          sendShutdown().catch((err) =>
+            console.error("Shutdown failed:", err)
+          );
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmKind === "reboot"}
+        icon={<RotateCcw size={26} />}
+        title="Reboot PC?"
+        description={`${host.address} will be restarted.`}
+        confirmLabel="Reboot"
+        tone="warning"
+        onCancel={() => setConfirmKind(null)}
+        onConfirm={() => {
+          setConfirmKind(null);
+          sendReboot().catch((err) => console.error("Reboot failed:", err));
+        }}
+      />
+
+      <TransferProgressDialog
+        progress={transferProgress}
+        onCancel={() => {
+          cancelTransfer().catch(() => {});
+        }}
+        onClose={() => setTransferProgress(null)}
+      />
+    </div>
+  );
+}

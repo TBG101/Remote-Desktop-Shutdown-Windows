@@ -1,0 +1,76 @@
+import { AlertCircle, RefreshCw } from "lucide-react";
+
+interface HomeHeaderProps {
+  count: number;
+  hasError: boolean;
+  isRescanning: boolean;
+  onRescan: () => void;
+}
+
+export function HomeHeader({
+  count,
+  hasError,
+  isRescanning,
+  onRescan,
+}: HomeHeaderProps) {
+  let label: string;
+  let pillClasses: string;
+
+  if (hasError) {
+    label = "Discovery stopped";
+    pillClasses = "bg-danger/14 text-danger";
+  } else if (count === 0) {
+    label = "Scanning your network";
+    pillClasses = "bg-primary/14 text-primary";
+  } else {
+    label = `${count} device${count === 1 ? "" : "s"} found`;
+    pillClasses = "bg-success/14 text-success";
+  }
+
+  return (
+    <header className="px-5 pt-5 pb-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="m-0 text-[30px] leading-[1.15] font-bold tracking-[-0.02em] text-text-primary">
+            Devices
+          </h1>
+          <p className="mt-1 mb-0 text-sm text-text-muted">
+            Pick a computer to control
+          </p>
+        </div>
+        <button
+          type="button"
+          className="inline-flex h-[46px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] bg-surface-high text-text-primary transition duration-150 hover:bg-[#2b2b31] active:scale-[0.97]"
+          title="Rescan"
+          aria-label="Rescan"
+          onClick={onRescan}
+        >
+          <RefreshCw
+            size={20}
+            className={isRescanning ? "animate-spin" : undefined}
+          />
+        </button>
+      </div>
+
+      <div
+        className={`mt-4 inline-flex items-center gap-2 rounded-full px-3 py-2 text-[13px] font-semibold ${pillClasses}`}
+        key={label}
+      >
+        {hasError ? (
+          <AlertCircle size={15} />
+        ) : count === 0 ? (
+          <span
+            className="h-3 w-3 animate-spin rounded-full border-2 border-current border-r-transparent"
+            aria-hidden="true"
+          />
+        ) : (
+          <span
+            className="h-2 w-2 rounded-full bg-current"
+            aria-hidden="true"
+          />
+        )}
+        <span>{label}</span>
+      </div>
+    </header>
+  );
+}

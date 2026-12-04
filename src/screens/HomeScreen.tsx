@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useState } from "react";
+import { getHosts, onHostsUpdated, startDiscovery } from "../api/tauri";
+import type { RdeskHost } from "../api/types";
+import { DeviceCard } from "../components/home/DeviceCard";
+import { DiscoveryError } from "../components/home/DiscoveryError";
+import { HomeHeader } from "../components/home/HomeHeader";
+import { SearchingState } from "../components/home/SearchingState";
+
+interface HomeScreenProps {
+  onSelectHost: (host: RdeskHost) => void;
+}
+
+export function HomeScreen({ onSelectHost }: HomeScreenProps) {
+  const [hosts, setHosts] = useState<RdeskHost[]>([]);
+  const [hasError, setHasError] = useState(false);
+  const [isRescanning, setIsRescanning] = useState(false);
+
+  const runDiscovery = useCallback(async () => {
+    setHasError(false);
+    try {
+      await startDiscovery();
+      const initial = await getHosts();
+      setHosts(initial);
+    } catch {
+      setHasError(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+
+    onHostsUpdated((nextHosts) => {
+      setHosts(nextHosts);
+      setHasError(false);
+    }).then((fn) => {
+      unlisten = fn;
+    });
+
+    runDiscovery();
+
+    return () => {
+      unlisten?.();
+    };
+  }, [runDiscovery]);
+
+  const handleRescan = useCallback(async () => {
+    setIsRescanning(true);
+    await runDiscovery();
+    window.setTimeout(() => setIsRescanning(false), 800);
+  }, [runDiscovery]);
+
+  return (
+    <div className="animate-screen-in absolute inset-0 flex flex-col overflow-x-hidden overflow-y-auto bg-bg pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+      <HomeHeader
+        count={hosts.length}
+        hasError={hasError}
+        isRescanning={isRescanning}
+        onRescan={handleRescan}
+      />
+      <main className="flex flex-1 flex-col">
+        {hasError ? (
+          <DiscoveryError onRetry={handleRescan} />
+        ) : hosts.length === 0 ? (
+          <SearchingState />
+        ) : (
+          <div className="flex flex-col gap-3 px-4 pt-2 pb-6">
+            {hosts.map((host, index) => (
+              <DeviceCard
+                key={`${host.name}-${host.address}`}
+                host={host}
+                index={index}
+                onSelect={onSelectHost}
+              />
+            ))}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

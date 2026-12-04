@@ -1,0 +1,114 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
+import type {
+  ClickAction,
+  KeyModifier,
+  MediaAction,
+  MouseButton,
+  RdeskHost,
+  RemoteKey,
+  TransferProgress,
+  VolumeAction,
+} from "./types";
+
+export function startDiscovery(): Promise<void> {
+  return invoke("start_discovery");
+}
+
+export function stopDiscovery(): Promise<void> {
+  return invoke("stop_discovery");
+}
+
+export function getHosts(): Promise<RdeskHost[]> {
+  return invoke("get_hosts");
+}
+
+export function onHostsUpdated(
+  handler: (hosts: RdeskHost[]) => void
+): Promise<UnlistenFn> {
+  return listen<RdeskHost[]>("hosts-updated", (event) => {
+    handler(event.payload);
+  });
+}
+
+export function connectHost(address: string, port: number): Promise<void> {
+  return invoke("connect_host", { address, port });
+}
+
+export function disconnectHost(): Promise<void> {
+  return invoke("disconnect_host");
+}
+
+export function sendMouseMove(dx: number, dy: number): Promise<void> {
+  return invoke("send_mouse_move", { dx, dy });
+}
+
+export function sendMouseClick(
+  button: MouseButton,
+  action: ClickAction
+): Promise<void> {
+  return invoke("send_mouse_click", { button, action });
+}
+
+export function sendMouseScroll(amount: number, axis: number): Promise<void> {
+  return invoke("send_mouse_scroll", { amount, axis });
+}
+
+export function sendVolume(action: VolumeAction): Promise<void> {
+  return invoke("send_volume", { action });
+}
+
+export function sendMedia(action: MediaAction): Promise<void> {
+  return invoke("send_media", { action });
+}
+
+export function sendKeyText(text: string): Promise<void> {
+  return invoke("send_key_text", { text });
+}
+
+export function sendKeyEvent(
+  key: RemoteKey,
+  options?: {
+    action?: ClickAction;
+    modifiers?: KeyModifier[];
+    char?: string;
+  }
+): Promise<void> {
+  return invoke("send_key_event", {
+    key,
+    action: options?.action ?? 0x00,
+    modifiers: options?.modifiers ?? [],
+    char: options?.char ?? null,
+  });
+}
+
+export function sendShutdown(): Promise<void> {
+  return invoke("send_shutdown");
+}
+
+export function sendReboot(): Promise<void> {
+  return invoke("send_reboot");
+}
+
+export async function pickFiles(): Promise<string[]> {
+  const selected = await open({ multiple: true, directory: false });
+  if (!selected) return [];
+  return Array.isArray(selected) ? selected : [selected];
+}
+
+export function sendFiles(host: RdeskHost, paths: string[]): Promise<void> {
+  return invoke("send_files", { host, paths });
+}
+
+export function cancelTransfer(): Promise<void> {
+  return invoke("cancel_transfer");
+}
+
+export function onTransferProgress(
+  handler: (progress: TransferProgress) => void
+): Promise<UnlistenFn> {
+  return listen<TransferProgress>("transfer-progress", (event) => {
+    handler(event.payload);
+  });
+}
