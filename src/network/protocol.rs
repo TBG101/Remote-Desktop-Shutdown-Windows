@@ -1,5 +1,5 @@
 use crate::network::payload::{
-    self, MediaControl, MouseClick, MouseMove, MouseScroll, VolumeControl,
+    self, KeyEvent, KeyText, MediaControl, MouseClick, MouseMove, MouseScroll, VolumeControl,
 };
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -53,6 +53,17 @@ fn dispatch(cmd: Command, payload: &[u8]) -> io::Result<()> {
         Command::Media => {
             let p: MediaControl = payload::decode(payload)?;
             control::media::control_media(p);
+        }
+        Command::KeyText => {
+            let p: KeyText = payload::decode(payload)?;
+            control::keyboard::type_text(p);
+        }
+        Command::KeyEvent => {
+            let mut p: KeyEvent = payload::decode(payload)?;
+            if p.action.is_none() {
+                p.action = Some(crate::network::payload::ClickAction::Click);
+            }
+            control::keyboard::send_key_event(p);
         }
     }
     Ok(())
