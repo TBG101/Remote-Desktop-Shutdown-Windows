@@ -9,6 +9,8 @@ pub enum Command {
     Volume = 0x06,
     Media = 0x07,
     Reboot = 0x08,
+    KeyText = 0x09,
+    KeyEvent = 0x0A,
 }
 
 impl TryFrom<u8> for Command {
@@ -24,6 +26,8 @@ impl TryFrom<u8> for Command {
             0x06 => Ok(Command::Volume),
             0x07 => Ok(Command::Media),
             0x08 => Ok(Command::Reboot),
+            0x09 => Ok(Command::KeyText),
+            0x0A => Ok(Command::KeyEvent),
             other => Err(other),
         }
     }
@@ -36,6 +40,12 @@ mod tests {
     #[test]
     fn parses_reboot_command() {
         assert_eq!(Command::try_from(0x08), Ok(Command::Reboot));
+    }
+
+    #[test]
+    fn parses_keyboard_commands() {
+        assert_eq!(Command::try_from(0x09), Ok(Command::KeyText));
+        assert_eq!(Command::try_from(0x0A), Ok(Command::KeyEvent));
     }
 
     #[test]
