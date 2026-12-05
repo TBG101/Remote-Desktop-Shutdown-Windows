@@ -47,6 +47,8 @@ struct PrepareFileEntryOwned {
     id: String,
     file_name: String,
     size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_type: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +62,7 @@ struct OpenedFile {
     id: String,
     file: std::fs::File,
     name: String,
+    file_type: Option<String>,
     size: u64,
 }
 
@@ -124,6 +127,33 @@ fn file_name_from_raw_path(raw: &str) -> String {
         .to_string()
 }
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn apply_extension_if_missing(name: String, ext: Option<&str>) -> String {
+    if Path::new(&name).extension().is_some() {
+        return name;
+    }
+    let Some(ext) = ext.map(|e| e.trim().trim_start_matches('.')).filter(|e| !e.is_empty()) else {
+        return name;
+    };
+    format!("{name}.{ext}")
+}
+
+fn resolve_file_metadata(raw: &str) -> (String, Option<String>) {
+    #[cfg(target_os = "android")]
+    if raw.starts_with("content://") {
+        if let Some(meta) = crate::client::android_uri::resolve_content_uri_metadata(raw) {
+            let base = meta
+                .display_name
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| file_name_from_raw_path(raw));
+            let name = apply_extension_if_missing(base, meta.extension.as_deref());
+            return (name, meta.mime_type);
+        }
+    }
+
+    (file_name_from_raw_path(raw), None)
+}
+
 async fn read_h3_response_body(
     stream: &mut h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
 ) -> Result<Vec<u8>, String> {
@@ -182,11 +212,13 @@ pub async fn send_files(
             .map_err(|e| format!("Cannot read metadata for '{raw_path}': {e}"))?
             .len();
 
+        let (name, file_type) = resolve_file_metadata(&raw_path);
         total_bytes += size;
         files.push(OpenedFile {
             id: format!("file_{idx}"),
             file: std_file,
-            name: file_name_from_raw_path(&raw_path),
+            name,
+            file_type,
             size,
         });
     }
@@ -215,6 +247,7 @@ pub async fn send_files(
                 id: f.id.clone(),
                 file_name: f.name.clone(),
                 size: f.size,
+                file_type: f.file_type.clone(),
             },
         );
         by_id.insert(f.id.clone(), f);
@@ -613,4 +646,49 @@ fn emit_error(
             error_message: Some(message.to_string()),
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{apply_extension_if_missing, file_name_from_raw_path};
+
+    #[test]
+    fn appends_extension_only_when_missing() {
+        assert_eq!(
+            apply_extension_if_missing("1000019524".to_string(), Some("pdf")),
+            "1000019524.pdf"
+        );
+        assert_eq!(
+            apply_extension_if_missing("1000019524".to_string(), Some(".jpg")),
+            "1000019524.jpg"
+        );
+        assert_eq!(
+            apply_extension_if_missing("report.pdf".to_string(), Some("bin")),
+            "report.pdf"
+        );
+        assert_eq!(
+            apply_extension_if_missing("1000019524".to_string(), None),
+            "1000019524"
+        );
+        assert_eq!(
+            apply_extension_if_missing("1000019524".to_string(), Some("   ")),
+            "1000019524"
+        );
+    }
+
+    #[test]
+    fn extracts_and_decodes_raw_paths() {
+        assert_eq!(
+            file_name_from_raw_path("content://com.android.providers.media.documents/document/document%3A1000019524"),
+            "1000019524"
+        );
+        assert_eq!(
+            file_name_from_raw_path("file:///storage/emulated/0/My%20File.pdf"),
+            "My File.pdf"
+        );
+        assert_eq!(
+            file_name_from_raw_path(r"C:\Users\zied\Downloads\hello.txt"),
+            "hello.txt"
+        );
+    }
 }
