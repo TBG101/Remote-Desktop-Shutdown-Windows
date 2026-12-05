@@ -1,8 +1,20 @@
+export type DeviceType = "android" | "ios" | "desktop";
+
+export type DeviceOs =
+  | "windows"
+  | "linux"
+  | "macos"
+  | "android"
+  | "ios"
+  | "unknown";
+
 export interface RdeskHost {
   name: string;
   address: string;
   port: number;
   transferPort?: number | null;
+  deviceType: DeviceType;
+  os: DeviceOs;
 }
 
 export const MouseButton = {

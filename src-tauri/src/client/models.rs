@@ -1,5 +1,24 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceType {
+    Android,
+    Ios,
+    Desktop,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceOs {
+    Windows,
+    Linux,
+    Macos,
+    Android,
+    Ios,
+    Unknown,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RdeskHost {
@@ -7,6 +26,8 @@ pub struct RdeskHost {
     pub address: String,
     pub port: u16,
     pub transfer_port: Option<u16>,
+    pub device_type: DeviceType,
+    pub os: DeviceOs,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
