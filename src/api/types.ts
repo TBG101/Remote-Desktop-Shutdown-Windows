@@ -15,6 +15,14 @@ export interface RdeskHost {
   transferPort?: number | null;
   deviceType: DeviceType;
   os: DeviceOs;
+  fingerprint?: string | null;
+}
+
+export function formatShortFingerprint(fingerprint: string): string {
+  const clean = fingerprint.trim().toUpperCase();
+  if (clean.length <= 4) return clean;
+  if (clean.length < 8) return clean;
+  return `${clean.slice(0, 4)}-${clean.slice(4, 8)}`;
 }
 
 export const MouseButton = {

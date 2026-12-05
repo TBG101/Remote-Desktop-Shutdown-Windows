@@ -28,6 +28,8 @@ pub struct RdeskHost {
     pub transfer_port: Option<u16>,
     pub device_type: DeviceType,
     pub os: DeviceOs,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

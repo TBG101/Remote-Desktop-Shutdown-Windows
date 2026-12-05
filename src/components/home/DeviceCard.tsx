@@ -1,5 +1,5 @@
 import { ChevronRight, Monitor, Smartphone } from "lucide-react";
-import type { RdeskHost } from "../../api/types";
+import { formatShortFingerprint, type RdeskHost } from "../../api/types";
 
 interface DeviceCardProps {
   host: RdeskHost;
@@ -60,8 +60,16 @@ export function DeviceCard({ host, index, onSelect }: DeviceCardProps) {
             {deviceLabel}
           </span>
         </div>
-        <div className="mt-1 truncate text-[13px] text-text-muted">
-          {host.address}
+        <div className="mt-1 flex items-center gap-1.5 truncate text-[13px] text-text-muted">
+          <span className="truncate">{host.address}</span>
+          {host.fingerprint && (
+            <span
+              className="shrink-0 font-mono text-[12px] text-text-faint"
+              title={host.fingerprint}
+            >
+              · {formatShortFingerprint(host.fingerprint)}
+            </span>
+          )}
         </div>
       </div>
       <ChevronRight size={20} className="shrink-0 text-text-faint" />
