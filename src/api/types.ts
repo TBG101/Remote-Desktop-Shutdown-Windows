@@ -114,3 +114,14 @@ export interface TransferProgress {
   totalBytes: number;
   errorMessage?: string | null;
 }
+
+export interface DownloadHistoryEntry {
+  id: string;
+  fileName: string;
+  size: number;
+  fileType?: string | null;
+  savedPath?: string | null;
+  senderAddress: string;
+  senderFingerprint?: string | null;
+  timestampMs: number;
+}

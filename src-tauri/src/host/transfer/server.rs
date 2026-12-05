@@ -7,8 +7,10 @@ use std::sync::Arc;
 use bytes::{Buf, Bytes};
 use h3::server::RequestStream;
 use http::{Method, Request, Response, StatusCode};
+use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncWriteExt, BufWriter};
 
+use crate::host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
 use crate::host::transfer::session::{
     PrepareUploadRequest, SessionStore, TransferError, ValidatedUpload,
 };
@@ -18,11 +20,35 @@ const STREAM_CHUNK_SIZE: usize = 64 * 1024; // 64 KB
 
 type H3Stream = RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 
+#[derive(Clone)]
+struct PeerInfo {
+    address: String,
+    fingerprint: Option<String>,
+}
+
+fn extract_peer_info(conn: &quinn::Connection) -> PeerInfo {
+    let address = conn.remote_address().ip().to_string();
+    let fingerprint = conn
+        .peer_identity()
+        .and_then(|id| {
+            id.downcast_ref::<Vec<rustls_pki_types::CertificateDer<'static>>>()
+                .and_then(|certs| certs.first())
+                .map(|cert| crate::identity::fingerprint_from_cert_der(cert.as_ref()))
+        });
+    PeerInfo {
+        address,
+        fingerprint,
+    }
+}
+
 pub async fn handle_h3_connection(
     conn: quinn::Connection,
     store: Arc<SessionStore>,
     dest_dir: PathBuf,
+    history: Arc<DownloadHistoryStore>,
+    app_handle: Option<AppHandle>,
 ) {
+    let peer = extract_peer_info(&conn);
     let mut h3_conn: h3::server::Connection<h3_quinn::Connection, Bytes> =
         match h3::server::Connection::new(h3_quinn::Connection::new(conn)).await {
             Ok(c) => c,
@@ -37,6 +63,9 @@ pub async fn handle_h3_connection(
             Ok(Some(resolver)) => {
                 let store = Arc::clone(&store);
                 let dest_dir = dest_dir.clone();
+                let history = Arc::clone(&history);
+                let app_handle = app_handle.clone();
+                let peer = peer.clone();
                 tokio::spawn(async move {
                     let (req, stream) = match resolver.resolve_request().await {
                         Ok(pair) => pair,
@@ -45,7 +74,7 @@ pub async fn handle_h3_connection(
                             return;
                         }
                     };
-                    handle_request(req, stream, &store, &dest_dir).await;
+                    handle_request(req, stream, &store, &dest_dir, &history, app_handle.as_ref(), &peer).await;
                 });
             }
             Ok(None) => break,
@@ -93,6 +122,9 @@ async fn handle_request(
     mut stream: H3Stream,
     store: &SessionStore,
     dest_dir: &PathBuf,
+    history: &DownloadHistoryStore,
+    app_handle: Option<&AppHandle>,
+    peer: &PeerInfo,
 ) {
     if req.method() != Method::POST {
         send_text_response(&mut stream, StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed").await;
@@ -108,7 +140,7 @@ async fn handle_request(
         }
         "/api/transfer/upload" => {
             let params = parse_query(query_str);
-            handle_upload(&mut stream, store, &params).await;
+            handle_upload(&mut stream, store, &params, history, app_handle, peer).await;
         }
         "/api/transfer/cancel" => {
             let params = parse_query(query_str);
@@ -185,6 +217,9 @@ async fn handle_upload(
     stream: &mut H3Stream,
     store: &SessionStore,
     params: &HashMap<String, String>,
+    history: &DownloadHistoryStore,
+    app_handle: Option<&AppHandle>,
+    peer: &PeerInfo,
 ) {
     let (Some(session_id), Some(file_id), Some(token)) = (
         params.get("sessionId"),
@@ -236,6 +271,7 @@ async fn handle_upload(
     };
 
     let mut writer = BufWriter::with_capacity(STREAM_CHUNK_SIZE, file);
+    let mut bytes_received: u64 = 0;
 
     loop {
         if session.is_canceled() {
@@ -261,6 +297,7 @@ async fn handle_upload(
                         return;
                     }
                     let len = bytes.len();
+                    bytes_received = bytes_received.saturating_add(len as u64);
                     chunk.advance(len);
                 }
             }
@@ -290,23 +327,53 @@ async fn handle_upload(
 
     let temp_clone = temp_path.clone();
     let final_clone = final_path.clone();
+    let safe_name_clone = safe_name.clone();
+    let file_type_clone = file_type.clone();
     let finalize_result = tokio::task::spawn_blocking(move || {
-        finalize_upload(&temp_clone, &final_clone, &safe_name, file_type.as_deref())
+        finalize_upload(
+            &temp_clone,
+            &final_clone,
+            &safe_name_clone,
+            file_type_clone.as_deref(),
+        )
     })
     .await;
 
-    if !matches!(finalize_result, Ok(Ok(()))) {
-        let _ = tokio::fs::remove_file(&temp_path).await;
-        send_text_response(
-            stream,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Finalize failed",
-        )
-        .await;
-        return;
-    }
+    let saved_path = match finalize_result {
+        Ok(Ok(path)) => path,
+        _ => {
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            send_text_response(
+                stream,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Finalize failed",
+            )
+            .await;
+            return;
+        }
+    };
 
     store.mark_completed(session_id, file_id);
+
+    let entry = DownloadHistoryEntry::new(
+        safe_name,
+        bytes_received,
+        file_type,
+        saved_path.map(|p| p.to_string_lossy().into_owned()),
+        peer.address.clone(),
+        peer.fingerprint.clone(),
+    );
+    match history.record(entry) {
+        Ok(entries) => {
+            if let Some(app) = app_handle {
+                let _ = app.emit("download-history-updated", &entries);
+            }
+        }
+        Err(err) => {
+            eprintln!("Failed to record download history: {err}");
+        }
+    }
+
     send_text_response(stream, StatusCode::OK, "").await;
 }
 
@@ -315,7 +382,7 @@ fn finalize_upload(
     final_path: &Path,
     safe_name: &str,
     file_type: Option<&str>,
-) -> io::Result<()> {
+) -> io::Result<Option<PathBuf>> {
     #[cfg(target_os = "android")]
     {
         match crate::host::transfer::android_store::publish_to_public_downloads(
@@ -325,7 +392,7 @@ fn finalize_upload(
         ) {
             Ok(()) => {
                 let _ = fs::remove_file(temp_path);
-                return Ok(());
+                return Ok(None);
             }
             Err(err) => {
                 eprintln!(
@@ -338,7 +405,8 @@ fn finalize_upload(
     #[cfg(not(target_os = "android"))]
     let _ = (safe_name, file_type);
 
-    fs::rename(temp_path, final_path)
+    fs::rename(temp_path, final_path)?;
+    Ok(Some(final_path.to_path_buf()))
 }
 
 async fn handle_cancel(
@@ -421,12 +489,14 @@ mod tests {
         .unwrap();
 
         let store = Arc::new(SessionStore::new());
+        let history = Arc::new(DownloadHistoryStore::in_memory());
         let accept_ep = server_ep.clone();
         let accept_dest = dest_dir.clone();
+        let accept_history = Arc::clone(&history);
         tokio::spawn(async move {
             if let Some(incoming) = accept_ep.accept().await {
                 if let Ok(conn) = incoming.await {
-                    handle_h3_connection(conn, store, accept_dest).await;
+                    handle_h3_connection(conn, store, accept_dest, accept_history, None).await;
                 }
             }
         });
@@ -508,6 +578,15 @@ mod tests {
 
         let saved = fs::read(dest_dir.join("greeting.txt")).unwrap();
         assert_eq!(saved, payload_bytes);
+
+        let recorded = history.list();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].file_name, "greeting.txt");
+        assert_eq!(recorded[0].size, payload_bytes.len() as u64);
+        assert_eq!(
+            recorded[0].sender_fingerprint.as_deref(),
+            Some(client_id.fingerprint.as_str())
+        );
 
         client_conn.close(0u32.into(), b"done");
         client_ep.wait_idle().await;

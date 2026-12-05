@@ -1,4 +1,4 @@
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, History, RefreshCw } from "lucide-react";
 import { formatShortFingerprint } from "../../api/types";
 
 interface HomeHeaderProps {
@@ -7,6 +7,7 @@ interface HomeHeaderProps {
   isRescanning: boolean;
   fingerprint?: string | null;
   onRescan: () => void;
+  onOpenHistory: () => void;
 }
 
 export function HomeHeader({
@@ -15,6 +16,7 @@ export function HomeHeader({
   isRescanning,
   fingerprint,
   onRescan,
+  onOpenHistory,
 }: HomeHeaderProps) {
   let label: string;
   let pillClasses: string;
@@ -41,18 +43,29 @@ export function HomeHeader({
             Pick a computer to control
           </p>
         </div>
-        <button
-          type="button"
-          className="inline-flex h-[46px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] bg-surface-high text-text-primary transition duration-150 hover:bg-[#2b2b31] active:scale-[0.97]"
-          title="Rescan"
-          aria-label="Rescan"
-          onClick={onRescan}
-        >
-          <RefreshCw
-            size={20}
-            className={isRescanning ? "animate-spin" : undefined}
-          />
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            className="inline-flex h-[46px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] bg-surface-high text-text-primary transition duration-150 hover:bg-[#2b2b31] active:scale-[0.97]"
+            title="Download history"
+            aria-label="Download history"
+            onClick={onOpenHistory}
+          >
+            <History size={20} />
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-[46px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] bg-surface-high text-text-primary transition duration-150 hover:bg-[#2b2b31] active:scale-[0.97]"
+            title="Rescan"
+            aria-label="Rescan"
+            onClick={onRescan}
+          >
+            <RefreshCw
+              size={20}
+              className={isRescanning ? "animate-spin" : undefined}
+            />
+          </button>
+        </div>
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
