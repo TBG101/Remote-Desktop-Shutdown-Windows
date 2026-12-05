@@ -6,6 +6,7 @@ use mdns_sd::{ServiceDaemon, ServiceEvent};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::client::models::{DeviceOs, DeviceType, RdeskHost};
+use crate::identity::IdentityState;
 
 const SERVICE_TYPE: &str = "_rdesk._udp.local.";
 
@@ -88,6 +89,10 @@ fn parse_fingerprint(raw: Option<&str>) -> Option<String> {
         .map(str::to_ascii_uppercase)
 }
 
+fn is_self_device(peer_fingerprint: Option<&str>, own_fingerprint: &str) -> bool {
+    peer_fingerprint == Some(own_fingerprint)
+}
+
 fn clean_instance_name(fullname: &str) -> String {
     fullname
         .strip_suffix("._rdesk._udp.local.")
@@ -97,12 +102,17 @@ fn clean_instance_name(fullname: &str) -> String {
 }
 
 #[tauri::command]
-pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Result<(), String> {
+pub fn start_discovery(
+    app: AppHandle,
+    state: State<'_, DiscoveryState>,
+    identity: State<'_, IdentityState>,
+) -> Result<(), String> {
     let daemon = ServiceDaemon::new().map_err(|e| format!("Failed to start mDNS daemon: {e}"))?;
     let receiver = daemon
         .browse(SERVICE_TYPE)
         .map_err(|e| format!("Failed to browse mDNS service: {e}"))?;
 
+    let own_fingerprint = identity.fingerprint().to_string();
     let generation = {
         let mut guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
         DiscoveryState::stop_locked(&mut guard);
@@ -144,19 +154,23 @@ pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Resu
                         let fingerprint =
                             parse_fingerprint(info.get_property_val_str("fingerprint"));
 
-                        guard.hosts.insert(
-                            fullname,
-                            RdeskHost {
-                                name,
-                                address,
-                                port: info.get_port(),
-                                transfer_port,
-                                device_type,
-                                os,
-                                fingerprint,
-                            },
-                        );
-                        true
+                        if is_self_device(fingerprint.as_deref(), &own_fingerprint) {
+                            guard.hosts.remove(&fullname).is_some()
+                        } else {
+                            guard.hosts.insert(
+                                fullname,
+                                RdeskHost {
+                                    name,
+                                    address,
+                                    port: info.get_port(),
+                                    transfer_port,
+                                    device_type,
+                                    os,
+                                    fingerprint,
+                                },
+                            );
+                            true
+                        }
                     } else {
                         false
                     }
@@ -191,7 +205,7 @@ pub fn get_hosts(state: State<'_, DiscoveryState>) -> Result<Vec<RdeskHost>, Str
 
 #[cfg(test)]
 mod tests {
-    use super::parse_fingerprint;
+    use super::{is_self_device, parse_fingerprint};
 
     #[test]
     fn parses_and_normalizes_fingerprint() {
@@ -206,5 +220,13 @@ mod tests {
             parse_fingerprint(Some("4BADDE53A7F7")),
             Some("4BADDE53A7F7".to_string())
         );
+    }
+
+    #[test]
+    fn filters_own_device_by_fingerprint() {
+        let own = "4BADDE53A7F7CDEEED93189FD898E02BF6B4806CA4C05DE0ACE08319B86552FA";
+        assert!(is_self_device(Some(own), own));
+        assert!(!is_self_device(Some("0000"), own));
+        assert!(!is_self_device(None, own));
     }
 }
