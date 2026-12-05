@@ -61,7 +61,11 @@ pub(crate) fn sanitize_mdns_host_label(name: &str) -> String {
     }
 }
 
-pub fn advertise(hostname: &str, transfer_port: Option<u16>) -> Result<(), Box<dyn std::error::Error>> {
+pub fn advertise(
+    hostname: &str,
+    transfer_port: Option<u16>,
+    fingerprint: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mdns = ServiceDaemon::new()?;
 
     let port_str = transfer_port.map(|p| p.to_string());
@@ -71,6 +75,9 @@ pub fn advertise(hostname: &str, transfer_port: Option<u16>) -> Result<(), Box<d
     ];
     if let Some(p) = port_str.as_deref() {
         properties.push(("transfer_port", p));
+    }
+    if !fingerprint.is_empty() {
+        properties.push(("fingerprint", fingerprint));
     }
 
     let host_label = sanitize_mdns_host_label(hostname);

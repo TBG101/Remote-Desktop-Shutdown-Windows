@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { getHosts, onHostsUpdated, startDiscovery } from "../api/tauri";
+import {
+  getDeviceFingerprint,
+  getHosts,
+  onHostsUpdated,
+  startDiscovery,
+} from "../api/tauri";
 import type { RdeskHost } from "../api/types";
 import { DeviceCard } from "../components/home/DeviceCard";
 import { DiscoveryError } from "../components/home/DiscoveryError";
@@ -15,6 +20,7 @@ export function HomeScreen({ isVisible, onSelectHost }: HomeScreenProps) {
   const [hosts, setHosts] = useState<RdeskHost[]>([]);
   const [hasError, setHasError] = useState(false);
   const [isRescanning, setIsRescanning] = useState(false);
+  const [ownFingerprint, setOwnFingerprint] = useState<string | null>(null);
 
   const runDiscovery = useCallback(async () => {
     setHasError(false);
@@ -38,6 +44,11 @@ export function HomeScreen({ isVisible, onSelectHost }: HomeScreenProps) {
     });
 
     runDiscovery();
+    getDeviceFingerprint()
+      .then((fp) => {
+        if (fp) setOwnFingerprint(fp);
+      })
+      .catch(() => {});
 
     return () => {
       unlisten?.();
@@ -60,6 +71,7 @@ export function HomeScreen({ isVisible, onSelectHost }: HomeScreenProps) {
         count={hosts.length}
         hasError={hasError}
         isRescanning={isRescanning}
+        fingerprint={ownFingerprint}
         onRescan={handleRescan}
       />
       <main className="flex flex-1 flex-col">

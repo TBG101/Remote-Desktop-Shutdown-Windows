@@ -1,9 +1,11 @@
 import { AlertCircle, RefreshCw } from "lucide-react";
+import { formatShortFingerprint } from "../../api/types";
 
 interface HomeHeaderProps {
   count: number;
   hasError: boolean;
   isRescanning: boolean;
+  fingerprint?: string | null;
   onRescan: () => void;
 }
 
@@ -11,6 +13,7 @@ export function HomeHeader({
   count,
   hasError,
   isRescanning,
+  fingerprint,
   onRescan,
 }: HomeHeaderProps) {
   let label: string;
@@ -52,24 +55,35 @@ export function HomeHeader({
         </button>
       </div>
 
-      <div
-        className={`mt-4 inline-flex items-center gap-2 rounded-full px-3 py-2 text-[13px] font-semibold ${pillClasses}`}
-        key={label}
-      >
-        {hasError ? (
-          <AlertCircle size={15} />
-        ) : count === 0 ? (
-          <span
-            className="h-3 w-3 animate-spin rounded-full border-2 border-current border-r-transparent"
-            aria-hidden="true"
-          />
-        ) : (
-          <span
-            className="h-2 w-2 rounded-full bg-current"
-            aria-hidden="true"
-          />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div
+          className={`inline-flex items-center gap-2 rounded-full px-3 py-2 text-[13px] font-semibold ${pillClasses}`}
+          key={label}
+        >
+          {hasError ? (
+            <AlertCircle size={15} />
+          ) : count === 0 ? (
+            <span
+              className="h-3 w-3 animate-spin rounded-full border-2 border-current border-r-transparent"
+              aria-hidden="true"
+            />
+          ) : (
+            <span
+              className="h-2 w-2 rounded-full bg-current"
+              aria-hidden="true"
+            />
+          )}
+          <span>{label}</span>
+        </div>
+
+        {fingerprint && (
+          <div
+            className="inline-flex items-center rounded-full bg-surface-high px-3 py-2 font-mono text-[12px] font-medium text-text-muted"
+            title={fingerprint}
+          >
+            ID {formatShortFingerprint(fingerprint)}
+          </div>
         )}
-        <span>{label}</span>
       </div>
     </header>
   );

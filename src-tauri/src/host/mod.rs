@@ -8,7 +8,7 @@ pub mod discovery;
 pub mod network;
 pub mod transfer;
 
-pub fn start_host_daemon(download_dir: PathBuf) {
+pub fn start_host_daemon(download_dir: PathBuf, fingerprint: String) {
     let hostname = match commands::hostname::get_hostname() {
         Ok(hostname) => hostname,
         Err(err) => {
@@ -20,7 +20,7 @@ pub fn start_host_daemon(download_dir: PathBuf) {
     let transfer_server = transfer::server::bind_server().ok();
     let transfer_port = transfer_server.as_ref().map(|(_, port)| *port);
 
-    if let Err(err) = discovery::advertise::advertise(&hostname, transfer_port) {
+    if let Err(err) = discovery::advertise::advertise(&hostname, transfer_port, &fingerprint) {
         eprintln!("Failed to start mDNS advertisement: {err}");
     }
 

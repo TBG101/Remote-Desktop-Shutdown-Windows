@@ -82,6 +82,12 @@ fn parse_device_info(device_type_raw: Option<&str>, os_raw: Option<&str>) -> (De
     (device_type, os)
 }
 
+fn parse_fingerprint(raw: Option<&str>) -> Option<String> {
+    raw.map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_ascii_uppercase)
+}
+
 fn clean_instance_name(fullname: &str) -> String {
     fullname
         .strip_suffix("._rdesk._udp.local.")
@@ -135,6 +141,8 @@ pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Resu
                             info.get_property_val_str("device_type"),
                             info.get_property_val_str("os"),
                         );
+                        let fingerprint =
+                            parse_fingerprint(info.get_property_val_str("fingerprint"));
 
                         guard.hosts.insert(
                             fullname,
@@ -145,6 +153,7 @@ pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Resu
                                 transfer_port,
                                 device_type,
                                 os,
+                                fingerprint,
                             },
                         );
                         true
@@ -178,4 +187,24 @@ pub fn stop_discovery(state: State<'_, DiscoveryState>) -> Result<(), String> {
 pub fn get_hosts(state: State<'_, DiscoveryState>) -> Result<Vec<RdeskHost>, String> {
     let guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
     Ok(sorted_hosts(&guard.hosts))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_fingerprint;
+
+    #[test]
+    fn parses_and_normalizes_fingerprint() {
+        assert_eq!(parse_fingerprint(None), None);
+        assert_eq!(parse_fingerprint(Some("")), None);
+        assert_eq!(parse_fingerprint(Some("   \t ")), None);
+        assert_eq!(
+            parse_fingerprint(Some("  abcd1234ef  ")),
+            Some("ABCD1234EF".to_string())
+        );
+        assert_eq!(
+            parse_fingerprint(Some("4BADDE53A7F7")),
+            Some("4BADDE53A7F7".to_string())
+        );
+    }
 }

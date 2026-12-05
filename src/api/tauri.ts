@@ -12,6 +12,10 @@ import type {
   VolumeAction,
 } from "./types";
 
+export function getDeviceFingerprint(): Promise<string> {
+  return invoke("get_device_fingerprint");
+}
+
 export function startDiscovery(): Promise<void> {
   return invoke("start_discovery");
 }

@@ -4,6 +4,7 @@ use tauri::Manager;
 
 mod client;
 mod host;
+mod identity;
 mod protocol;
 
 use client::discovery::{get_hosts, start_discovery, stop_discovery, DiscoveryState};
@@ -12,6 +13,7 @@ use client::remote::{
     send_mouse_move, send_mouse_scroll, send_reboot, send_shutdown, send_volume, RemoteState,
 };
 use client::transfer::{cancel_transfer, send_files, TransferState};
+use identity::{generate_identity, get_device_fingerprint, load_or_create_identity, IdentityState};
 
 #[cfg(desktop)]
 fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
@@ -77,6 +79,13 @@ fn resolve_transfer_dir(app: &tauri::App) -> PathBuf {
         .join("RemoteControl")
 }
 
+fn resolve_app_data_dir(app: &tauri::App) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .or_else(|_| app.path().app_cache_dir())
+        .unwrap_or_else(|_| std::env::temp_dir().join("RemoteControl"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg_attr(not(desktop), allow(unused_mut))]
@@ -97,14 +106,26 @@ pub fn run() {
         .manage(RemoteState::new())
         .manage(TransferState::new())
         .setup(|app| {
+            let app_data_dir = resolve_app_data_dir(app);
+            let device_identity = match load_or_create_identity(&app_data_dir) {
+                Ok(identity) => identity,
+                Err(err) => {
+                    eprintln!("Failed to persist device identity: {err}; using ephemeral identity");
+                    generate_identity().expect("ephemeral device identity generation failed")
+                }
+            };
+            let fingerprint = device_identity.fingerprint.clone();
+            app.manage(IdentityState::new(device_identity));
+
             let transfer_dir = resolve_transfer_dir(app);
-            host::start_host_daemon(transfer_dir);
+            host::start_host_daemon(transfer_dir, fingerprint);
 
             #[cfg(desktop)]
             setup_desktop(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_device_fingerprint,
             start_discovery,
             stop_discovery,
             get_hosts,
