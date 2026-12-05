@@ -5,7 +5,7 @@ use std::thread;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::client::models::RdeskHost;
+use crate::client::models::{DeviceOs, DeviceType, RdeskHost};
 
 const SERVICE_TYPE: &str = "_rdesk._udp.local.";
 
@@ -44,6 +44,42 @@ fn sorted_hosts(map: &HashMap<String, RdeskHost>) -> Vec<RdeskHost> {
     let mut list: Vec<RdeskHost> = map.values().cloned().collect();
     list.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.address.cmp(&b.address)));
     list
+}
+
+fn parse_device_info(device_type_raw: Option<&str>, os_raw: Option<&str>) -> (DeviceType, DeviceOs) {
+    let os = match os_raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+        Some("windows") => DeviceOs::Windows,
+        Some("linux") => DeviceOs::Linux,
+        Some("macos") => DeviceOs::Macos,
+        Some("android") => DeviceOs::Android,
+        Some("ios") => DeviceOs::Ios,
+        _ => DeviceOs::Unknown,
+    };
+
+    let device_type = match device_type_raw
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("android") => DeviceType::Android,
+        Some("ios") => DeviceType::Ios,
+        Some("desktop") => DeviceType::Desktop,
+        _ if os == DeviceOs::Android => DeviceType::Android,
+        _ if os == DeviceOs::Ios => DeviceType::Ios,
+        _ => DeviceType::Desktop,
+    };
+
+    let os = if os == DeviceOs::Unknown {
+        match device_type {
+            DeviceType::Android => DeviceOs::Android,
+            DeviceType::Ios => DeviceOs::Ios,
+            DeviceType::Desktop => DeviceOs::Unknown,
+        }
+    } else {
+        os
+    };
+
+    (device_type, os)
 }
 
 fn clean_instance_name(fullname: &str) -> String {
@@ -95,6 +131,10 @@ pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Resu
                         let transfer_port = info
                             .get_property_val_str("transfer_port")
                             .and_then(|s| s.parse::<u16>().ok());
+                        let (device_type, os) = parse_device_info(
+                            info.get_property_val_str("device_type"),
+                            info.get_property_val_str("os"),
+                        );
 
                         guard.hosts.insert(
                             fullname,
@@ -103,6 +143,8 @@ pub fn start_discovery(app: AppHandle, state: State<'_, DiscoveryState>) -> Resu
                                 address,
                                 port: info.get_port(),
                                 transfer_port,
+                                device_type,
+                                os,
                             },
                         );
                         true

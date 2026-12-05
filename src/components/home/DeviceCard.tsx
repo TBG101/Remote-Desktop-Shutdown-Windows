@@ -1,4 +1,4 @@
-import { ChevronRight, Monitor } from "lucide-react";
+import { ChevronRight, Monitor, Smartphone } from "lucide-react";
 import type { RdeskHost } from "../../api/types";
 
 interface DeviceCardProps {
@@ -7,7 +7,40 @@ interface DeviceCardProps {
   onSelect: (host: RdeskHost) => void;
 }
 
+function getDeviceLabel(host: RdeskHost): string {
+  if (host.deviceType === "android") {
+    return "Android";
+  }
+  if (host.deviceType === "ios") {
+    return "iOS";
+  }
+  switch (host.os) {
+    case "windows":
+      return "Windows";
+    case "linux":
+      return "Linux";
+    case "macos":
+      return "macOS";
+    default:
+      return "Desktop";
+  }
+}
+
+function getFallbackName(host: RdeskHost): string {
+  switch (host.deviceType) {
+    case "android":
+      return "Android";
+    case "ios":
+      return "iOS";
+    default:
+      return "Desktop";
+  }
+}
+
 export function DeviceCard({ host, index, onSelect }: DeviceCardProps) {
+  const isMobile = host.deviceType === "android" || host.deviceType === "ios";
+  const deviceLabel = getDeviceLabel(host);
+
   return (
     <button
       type="button"
@@ -16,11 +49,16 @@ export function DeviceCard({ host, index, onSelect }: DeviceCardProps) {
       onClick={() => onSelect(host)}
     >
       <div className="flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-[14px] bg-surface-high text-text-primary">
-        <Monitor size={26} />
+        {isMobile ? <Smartphone size={26} /> : <Monitor size={26} />}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="truncate text-base font-semibold text-text-primary">
-          {host.name || "Desktop"}
+        <div className="flex items-center gap-2">
+          <div className="truncate text-base font-semibold text-text-primary">
+            {host.name || getFallbackName(host)}
+          </div>
+          <span className="shrink-0 rounded-md bg-surface-high px-2 py-0.5 text-[11px] font-medium text-text-muted">
+            {deviceLabel}
+          </span>
         </div>
         <div className="mt-1 truncate text-[13px] text-text-muted">
           {host.address}
