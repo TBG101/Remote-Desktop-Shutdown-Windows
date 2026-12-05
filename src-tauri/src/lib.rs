@@ -1,6 +1,7 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use tauri::Manager;
+use tauri::{Manager, State};
 
 mod client;
 mod host;
@@ -14,7 +15,76 @@ use client::remote::{
     send_mouse_move, send_mouse_scroll, send_reboot, send_shutdown, send_volume, RemoteState,
 };
 use client::transfer::{cancel_transfer, send_files, TransferState};
+use host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
 use identity::{generate_identity, get_device_fingerprint, load_or_create_identity, IdentityState};
+
+struct HistoryState(Arc<DownloadHistoryStore>);
+
+#[tauri::command]
+fn get_download_history(state: State<'_, HistoryState>) -> Vec<DownloadHistoryEntry> {
+    state.0.list()
+}
+
+#[tauri::command]
+fn delete_download_history_entry(
+    id: String,
+    state: State<'_, HistoryState>,
+) -> Result<Vec<DownloadHistoryEntry>, String> {
+    state.0.delete(&id)
+}
+
+#[tauri::command]
+fn clear_download_history(
+    state: State<'_, HistoryState>,
+) -> Result<Vec<DownloadHistoryEntry>, String> {
+    state.0.clear()
+}
+
+#[tauri::command]
+fn open_download_location(path: String) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        let target = std::path::Path::new(&path);
+        if !target.exists() {
+            return Err("File no longer exists on disk".to_string());
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("explorer")
+                .arg(format!("/select,{}", target.display()))
+                .spawn()
+                .map_err(|e| format!("Failed to open Explorer: {e}"))?;
+            return Ok(());
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg("-R")
+                .arg(target)
+                .spawn()
+                .map_err(|e| format!("Failed to open Finder: {e}"))?;
+            return Ok(());
+        }
+
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let dir = target.parent().unwrap_or(target);
+            std::process::Command::new("xdg-open")
+                .arg(dir)
+                .spawn()
+                .map_err(|e| format!("Failed to open file manager: {e}"))?;
+            return Ok(());
+        }
+    }
+
+    #[cfg(not(desktop))]
+    {
+        let _ = path;
+        Err("Opening file location is not supported on this platform".to_string())
+    }
+}
 
 #[cfg(desktop)]
 fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
@@ -118,8 +188,16 @@ pub fn run() {
             let host_identity = device_identity.clone();
             app.manage(IdentityState::new(device_identity));
 
+            let history_store = Arc::new(DownloadHistoryStore::load_or_create(&app_data_dir));
+            app.manage(HistoryState(Arc::clone(&history_store)));
+
             let transfer_dir = resolve_transfer_dir(app);
-            host::start_host_daemon(transfer_dir, host_identity);
+            host::start_host_daemon(
+                transfer_dir,
+                host_identity,
+                history_store,
+                app.handle().clone(),
+            );
 
             #[cfg(desktop)]
             setup_desktop(app)?;
@@ -143,6 +221,10 @@ pub fn run() {
             send_reboot,
             send_files,
             cancel_transfer,
+            get_download_history,
+            delete_download_history_entry,
+            clear_download_history,
+            open_download_location,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

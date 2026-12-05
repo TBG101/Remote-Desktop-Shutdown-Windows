@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
   ClickAction,
+  DownloadHistoryEntry,
   KeyModifier,
   MediaAction,
   MouseButton,
@@ -121,6 +122,32 @@ export function onTransferProgress(
   handler: (progress: TransferProgress) => void
 ): Promise<UnlistenFn> {
   return listen<TransferProgress>("transfer-progress", (event) => {
+    handler(event.payload);
+  });
+}
+
+export function getDownloadHistory(): Promise<DownloadHistoryEntry[]> {
+  return invoke("get_download_history");
+}
+
+export function deleteDownloadHistoryEntry(
+  id: string
+): Promise<DownloadHistoryEntry[]> {
+  return invoke("delete_download_history_entry", { id });
+}
+
+export function clearDownloadHistory(): Promise<DownloadHistoryEntry[]> {
+  return invoke("clear_download_history");
+}
+
+export function openDownloadLocation(path: string): Promise<void> {
+  return invoke("open_download_location", { path });
+}
+
+export function onDownloadHistoryUpdated(
+  handler: (entries: DownloadHistoryEntry[]) => void
+): Promise<UnlistenFn> {
+  return listen<DownloadHistoryEntry[]>("download-history-updated", (event) => {
     handler(event.payload);
   });
 }

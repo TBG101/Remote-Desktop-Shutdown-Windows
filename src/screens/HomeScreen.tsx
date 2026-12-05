@@ -14,9 +14,14 @@ import { SearchingState } from "../components/home/SearchingState";
 interface HomeScreenProps {
   isVisible: boolean;
   onSelectHost: (host: RdeskHost) => void;
+  onOpenHistory: () => void;
 }
 
-export function HomeScreen({ isVisible, onSelectHost }: HomeScreenProps) {
+export function HomeScreen({
+  isVisible,
+  onSelectHost,
+  onOpenHistory,
+}: HomeScreenProps) {
   const [hosts, setHosts] = useState<RdeskHost[]>([]);
   const [hasError, setHasError] = useState(false);
   const [isRescanning, setIsRescanning] = useState(false);
@@ -73,6 +78,7 @@ export function HomeScreen({ isVisible, onSelectHost }: HomeScreenProps) {
         isRescanning={isRescanning}
         fingerprint={ownFingerprint}
         onRescan={handleRescan}
+        onOpenHistory={onOpenHistory}
       />
       <main className="flex flex-1 flex-col">
         {hasError ? (
