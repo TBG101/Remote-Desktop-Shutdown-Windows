@@ -4,7 +4,6 @@ pub mod commands;
 pub mod control;
 pub mod discovery;
 pub mod network;
-pub mod platform;
 pub mod transfer;
 
 pub fn start_host_daemon() {
@@ -35,11 +34,4 @@ pub fn start_host_daemon() {
             eprintln!("UDP server exited: {err}");
         }
     });
-
-    #[cfg(target_os = "windows")]
-    {
-        if let Err(err) = platform::startup::add_to_startup() {
-            eprintln!("Failed to register startup entry: {err}");
-        }
-    }
 }
