@@ -63,19 +63,18 @@ pub(crate) fn sanitize_mdns_host_label(name: &str) -> String {
 
 pub fn advertise(
     hostname: &str,
-    transfer_port: Option<u16>,
+    quic_port: u16,
     fingerprint: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mdns = ServiceDaemon::new()?;
 
-    let port_str = transfer_port.map(|p| p.to_string());
+    let port_str = quic_port.to_string();
     let mut properties: Vec<(&str, &str)> = vec![
         ("device_type", current_device_type()),
         ("os", current_os()),
+        ("transfer_port", port_str.as_str()),
+        ("protocol", "quic"),
     ];
-    if let Some(p) = port_str.as_deref() {
-        properties.push(("transfer_port", p));
-    }
     if !fingerprint.is_empty() {
         properties.push(("fingerprint", fingerprint));
     }
@@ -86,7 +85,7 @@ pub fn advertise(
         hostname,
         &format!("{host_label}.local."),
         "",
-        COMMAND_PORT,
+        quic_port,
         properties.as_slice(),
     )?
     .enable_addr_auto();

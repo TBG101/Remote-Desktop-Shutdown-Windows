@@ -1,23 +1,22 @@
-use std::io;
-use std::net::UdpSocket;
-
 use crate::host::network::protocol;
 
-const LISTEN_ADDRESS: &str = "0.0.0.0";
-const LISTEN_PORT: u16 = 8888;
-const BUFFER_SIZE: usize = 1024;
+const MAX_CONTROL_STREAM_BYTES: usize = 64 * 1024;
 
-pub fn packet_loop(hostname: &str) -> io::Result<()> {
-    let address = format!("{LISTEN_ADDRESS}:{LISTEN_PORT}");
-    let socket = UdpSocket::bind(&address)?;
+pub async fn handle_control_connection(conn: quinn::Connection) {
+    let datagram_conn = conn.clone();
+    let datagram_task = tokio::spawn(async move {
+        while let Ok(datagram) = datagram_conn.read_datagram().await {
+            let _ = protocol::handle_command(&datagram);
+        }
+    });
 
-    println!("Listening on {address}");
-
-    let mut buffer = [0u8; BUFFER_SIZE];
-
-    loop {
-        let (size, sender) = socket.recv_from(&mut buffer)?;
-
-        protocol::handle_packet(&socket, &buffer[..size], &sender, hostname)?;
+    while let Ok(mut recv) = conn.accept_uni().await {
+        tokio::spawn(async move {
+            if let Ok(bytes) = recv.read_to_end(MAX_CONTROL_STREAM_BYTES).await {
+                let _ = protocol::handle_command(&bytes);
+            }
+        });
     }
+
+    datagram_task.abort();
 }

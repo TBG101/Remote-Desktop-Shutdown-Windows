@@ -3,18 +3,12 @@ use crate::protocol::payload::{
     self, KeyEvent, KeyText, MediaControl, MouseClick, MouseMove, MouseScroll, VolumeControl,
 };
 use std::io;
-use std::net::{SocketAddr, UdpSocket};
 
 #[cfg(desktop)]
 use crate::host::{commands, control};
 use crate::protocol::command::Command;
 
-pub fn handle_packet(
-    _socket: &UdpSocket,
-    data: &[u8],
-    _sender: &SocketAddr,
-    _hostname: &str,
-) -> io::Result<()> {
+pub fn handle_command(data: &[u8]) -> io::Result<()> {
     let Some((&command_id, payload)) = data.split_first() else {
         return Ok(());
     };

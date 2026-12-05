@@ -18,15 +18,17 @@ mdns-sd = "0.21.6"
 rmp-serde = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
-tokio = { version = "1", features = ["fs", "io-util", "sync", "rt-multi-thread", "macros"] }
-tokio-stream = "0.1"
+tokio = { version = "1", features = ["fs", "io-util", "net", "sync", "rt-multi-thread", "macros", "time"] }
 bytes = "1"
 uuid = { version = "1", features = ["v4"] }
-tiny_http = "0.12"
 rcgen = "0.14"
 sha2 = "0.10"
 rustls-pki-types = { version = "1", features = ["std"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log", "bloom"] }
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+http = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "2", features = ["tray-icon"] }

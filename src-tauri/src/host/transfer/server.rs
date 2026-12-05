@@ -1,98 +1,166 @@
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{self, BufWriter, Read, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread;
 
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
+use bytes::{Buf, Bytes};
+use h3::server::RequestStream;
+use http::{Method, Request, Response, StatusCode};
+use tokio::io::{AsyncWriteExt, BufWriter};
 
 use crate::host::transfer::session::{
     PrepareUploadRequest, SessionStore, TransferError, ValidatedUpload,
 };
 
-pub const DEFAULT_TRANSFER_PORT: u16 = 8889;
 const MAX_PREPARE_BODY_BYTES: usize = 1024 * 1024; // 1 MB
 const STREAM_CHUNK_SIZE: usize = 64 * 1024; // 64 KB
 
-pub fn bind_server() -> io::Result<(Server, u16)> {
-    let server = match Server::http(("0.0.0.0", DEFAULT_TRANSFER_PORT)) {
-        Ok(s) => s,
-        Err(_) => Server::http(("0.0.0.0", 0)).map_err(io::Error::other)?,
-    };
+type H3Stream = RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 
-    let port = server
-        .server_addr()
-        .to_ip()
-        .map(|addr| addr.port())
-        .unwrap_or(DEFAULT_TRANSFER_PORT);
+pub async fn handle_h3_connection(
+    conn: quinn::Connection,
+    store: Arc<SessionStore>,
+    dest_dir: PathBuf,
+) {
+    let mut h3_conn: h3::server::Connection<h3_quinn::Connection, Bytes> =
+        match h3::server::Connection::new(h3_quinn::Connection::new(conn)).await {
+            Ok(c) => c,
+            Err(err) => {
+                eprintln!("HTTP/3 handshake failed: {err}");
+                return;
+            }
+        };
 
-    Ok((server, port))
-}
-
-pub fn run_server(server: Server, dest_dir: PathBuf) {
-    let _ = fs::create_dir_all(&dest_dir);
-
-    let store = Arc::new(SessionStore::new());
-
-    for request in server.incoming_requests() {
-        let store = Arc::clone(&store);
-        let dest_dir = dest_dir.clone();
-
-        thread::spawn(move || {
-            handle_request(request, &store, &dest_dir);
-        });
+    loop {
+        match h3_conn.accept().await {
+            Ok(Some(resolver)) => {
+                let store = Arc::clone(&store);
+                let dest_dir = dest_dir.clone();
+                tokio::spawn(async move {
+                    let (req, stream) = match resolver.resolve_request().await {
+                        Ok(pair) => pair,
+                        Err(err) => {
+                            eprintln!("Failed to resolve HTTP/3 request: {err}");
+                            return;
+                        }
+                    };
+                    handle_request(req, stream, &store, &dest_dir).await;
+                });
+            }
+            Ok(None) => break,
+            Err(err) => {
+                eprintln!("HTTP/3 accept error: {err}");
+                break;
+            }
+        }
     }
 }
 
-fn handle_request(request: Request, store: &SessionStore, dest_dir: &PathBuf) {
-    let url = request.url().to_string();
-    let (path, query_str) = match url.split_once('?') {
-        Some((p, q)) => (p, q),
-        None => (url.as_str(), ""),
+async fn send_text_response(stream: &mut H3Stream, status: StatusCode, body: &str) {
+    let Ok(response) = Response::builder().status(status).body(()) else {
+        return;
     };
+    if stream.send_response(response).await.is_err() {
+        return;
+    }
+    if !body.is_empty() && stream.send_data(Bytes::copy_from_slice(body.as_bytes())).await.is_err()
+    {
+        return;
+    }
+    let _ = stream.finish().await;
+}
 
-    if request.method() != &Method::Post {
-        let _ = request.respond(Response::from_string("Method Not Allowed").with_status_code(405));
+async fn send_json_response(stream: &mut H3Stream, status: StatusCode, json: String) {
+    let Ok(response) = Response::builder()
+        .status(status)
+        .header("content-type", "application/json")
+        .body(())
+    else {
+        return;
+    };
+    if stream.send_response(response).await.is_err() {
+        return;
+    }
+    if stream.send_data(Bytes::from(json)).await.is_err() {
+        return;
+    }
+    let _ = stream.finish().await;
+}
+
+async fn handle_request(
+    req: Request<()>,
+    mut stream: H3Stream,
+    store: &SessionStore,
+    dest_dir: &PathBuf,
+) {
+    if req.method() != Method::POST {
+        send_text_response(&mut stream, StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed").await;
         return;
     }
 
+    let path = req.uri().path();
+    let query_str = req.uri().query().unwrap_or("");
+
     match path {
-        "/api/transfer/prepare-upload" => handle_prepare_upload(request, store, dest_dir),
+        "/api/transfer/prepare-upload" => {
+            handle_prepare_upload(&mut stream, store, dest_dir).await;
+        }
         "/api/transfer/upload" => {
             let params = parse_query(query_str);
-            handle_upload(request, store, &params);
+            handle_upload(&mut stream, store, &params).await;
         }
         "/api/transfer/cancel" => {
             let params = parse_query(query_str);
-            handle_cancel(request, store, &params);
+            handle_cancel(&mut stream, store, &params).await;
         }
         _ => {
-            let _ = request.respond(Response::from_string("Not Found").with_status_code(404));
+            send_text_response(&mut stream, StatusCode::NOT_FOUND, "Not Found").await;
         }
     }
 }
 
-fn handle_prepare_upload(mut request: Request, store: &SessionStore, dest_dir: &PathBuf) {
-    let _ = fs::create_dir_all(dest_dir);
+async fn handle_prepare_upload(stream: &mut H3Stream, store: &SessionStore, dest_dir: &PathBuf) {
+    let _ = tokio::fs::create_dir_all(dest_dir).await;
 
     let mut body = Vec::new();
-    let mut limited = request.as_reader().take((MAX_PREPARE_BODY_BYTES + 1) as u64);
-    if limited.read_to_end(&mut body).is_err() || body.len() > MAX_PREPARE_BODY_BYTES {
-        let _ = request.respond(Response::from_string("Invalid request body").with_status_code(400));
-        return;
+    loop {
+        match stream.recv_data().await {
+            Ok(Some(mut chunk)) => {
+                while chunk.has_remaining() {
+                    let bytes = chunk.chunk();
+                    if body.len() + bytes.len() > MAX_PREPARE_BODY_BYTES {
+                        send_text_response(
+                            stream,
+                            StatusCode::BAD_REQUEST,
+                            "Invalid request body",
+                        )
+                        .await;
+                        return;
+                    }
+                    body.extend_from_slice(bytes);
+                    let len = bytes.len();
+                    chunk.advance(len);
+                }
+            }
+            Ok(None) => break,
+            Err(_) => {
+                send_text_response(stream, StatusCode::BAD_REQUEST, "Invalid request body").await;
+                return;
+            }
+        }
     }
 
     let parsed: PrepareUploadRequest = match serde_json::from_slice(&body) {
         Ok(req) => req,
         Err(_) => {
-            let _ = request.respond(Response::from_string("Invalid JSON").with_status_code(400));
+            send_text_response(stream, StatusCode::BAD_REQUEST, "Invalid JSON").await;
             return;
         }
     };
 
     if parsed.files.is_empty() {
-        let _ = request.respond(Response::from_string("No files specified").with_status_code(400));
+        send_text_response(stream, StatusCode::BAD_REQUEST, "No files specified").await;
         return;
     }
 
@@ -100,17 +168,21 @@ fn handle_prepare_upload(mut request: Request, store: &SessionStore, dest_dir: &
     let json = match serde_json::to_string(&response_payload) {
         Ok(j) => j,
         Err(_) => {
-            let _ = request.respond(Response::from_string("Serialization error").with_status_code(500));
+            send_text_response(
+                stream,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Serialization error",
+            )
+            .await;
             return;
         }
     };
 
-    let header = Header::from_bytes("Content-Type", "application/json").unwrap();
-    let _ = request.respond(Response::from_string(json).with_header(header));
+    send_json_response(stream, StatusCode::OK, json).await;
 }
 
-fn handle_upload(
-    mut request: Request,
+async fn handle_upload(
+    stream: &mut H3Stream,
     store: &SessionStore,
     params: &HashMap<String, String>,
 ) {
@@ -119,7 +191,7 @@ fn handle_upload(
         params.get("fileId"),
         params.get("token"),
     ) else {
-        let _ = request.respond(Response::from_string("Missing parameters").with_status_code(400));
+        send_text_response(stream, StatusCode::BAD_REQUEST, "Missing parameters").await;
         return;
     };
 
@@ -133,84 +205,109 @@ fn handle_upload(
     } = match store.validate_and_get_file(session_id, file_id, token) {
         Ok(v) => v,
         Err(TransferError::SessionNotFound | TransferError::FileNotFound) => {
-            let _ = request.respond(Response::from_string("Not Found").with_status_code(404));
+            send_text_response(stream, StatusCode::NOT_FOUND, "Not Found").await;
             return;
         }
         Err(TransferError::InvalidToken) => {
-            let _ = request.respond(Response::from_string("Forbidden").with_status_code(403));
+            send_text_response(stream, StatusCode::FORBIDDEN, "Forbidden").await;
             return;
         }
         Err(TransferError::SessionCanceled) => {
-            let _ = request.respond(Response::from_string("Canceled").with_status_code(409));
+            send_text_response(stream, StatusCode::CONFLICT, "Canceled").await;
             return;
         }
         Err(TransferError::AlreadyCompleted) => {
-            let _ = request.respond(Response::from_string("Already uploaded").with_status_code(409));
+            send_text_response(stream, StatusCode::CONFLICT, "Already uploaded").await;
             return;
         }
     };
 
-    let file = match File::create(&temp_path) {
+    let file = match tokio::fs::File::create(&temp_path).await {
         Ok(f) => f,
         Err(_) => {
-            let _ = request.respond(Response::from_string("Failed to create file").with_status_code(500));
+            send_text_response(
+                stream,
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to create file",
+            )
+            .await;
             return;
         }
     };
 
     let mut writer = BufWriter::with_capacity(STREAM_CHUNK_SIZE, file);
-    let reader = request.as_reader();
-    let mut buffer = vec![0u8; STREAM_CHUNK_SIZE];
 
     loop {
         if session.is_canceled() {
             drop(writer);
-            let _ = fs::remove_file(&temp_path);
-            let _ = request.respond(Response::from_string("Canceled").with_status_code(409));
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            send_text_response(stream, StatusCode::CONFLICT, "Canceled").await;
             return;
         }
 
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(n) => {
-                if writer.write_all(&buffer[..n]).is_err() {
-                    drop(writer);
-                    let _ = fs::remove_file(&temp_path);
-                    let _ = request.respond(Response::from_string("Write failed").with_status_code(500));
-                    return;
+        match stream.recv_data().await {
+            Ok(Some(mut chunk)) => {
+                while chunk.has_remaining() {
+                    let bytes = chunk.chunk();
+                    if writer.write_all(bytes).await.is_err() {
+                        drop(writer);
+                        let _ = tokio::fs::remove_file(&temp_path).await;
+                        send_text_response(
+                            stream,
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "Write failed",
+                        )
+                        .await;
+                        return;
+                    }
+                    let len = bytes.len();
+                    chunk.advance(len);
                 }
             }
+            Ok(None) => break,
             Err(_) => {
                 drop(writer);
-                let _ = fs::remove_file(&temp_path);
-                let _ = request.respond(Response::from_string("Read failed").with_status_code(400));
+                let _ = tokio::fs::remove_file(&temp_path).await;
+                send_text_response(stream, StatusCode::BAD_REQUEST, "Read failed").await;
                 return;
             }
         }
     }
 
-    if writer.flush().is_err() {
+    if writer.flush().await.is_err() {
         drop(writer);
-        let _ = fs::remove_file(&temp_path);
-        let _ = request.respond(Response::from_string("Flush failed").with_status_code(500));
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        send_text_response(stream, StatusCode::INTERNAL_SERVER_ERROR, "Flush failed").await;
         return;
     }
     drop(writer);
 
     if session.is_canceled() {
-        let _ = fs::remove_file(&temp_path);
-        let _ = request.respond(Response::from_string("Canceled").with_status_code(409));
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        send_text_response(stream, StatusCode::CONFLICT, "Canceled").await;
         return;
     }
 
-    if finalize_upload(&temp_path, &final_path, &safe_name, file_type.as_deref()).is_err() {
-        let _ = fs::remove_file(&temp_path);
-        let _ = request.respond(Response::from_string("Finalize failed").with_status_code(500));
+    let temp_clone = temp_path.clone();
+    let final_clone = final_path.clone();
+    let finalize_result = tokio::task::spawn_blocking(move || {
+        finalize_upload(&temp_clone, &final_clone, &safe_name, file_type.as_deref())
+    })
+    .await;
+
+    if !matches!(finalize_result, Ok(Ok(()))) {
+        let _ = tokio::fs::remove_file(&temp_path).await;
+        send_text_response(
+            stream,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Finalize failed",
+        )
+        .await;
         return;
     }
 
     store.mark_completed(session_id, file_id);
-    let _ = request.respond(Response::empty(StatusCode(200)));
+    send_text_response(stream, StatusCode::OK, "").await;
 }
 
 fn finalize_upload(
@@ -244,20 +341,20 @@ fn finalize_upload(
     fs::rename(temp_path, final_path)
 }
 
-fn handle_cancel(
-    request: Request,
+async fn handle_cancel(
+    stream: &mut H3Stream,
     store: &SessionStore,
     params: &HashMap<String, String>,
 ) {
     let Some(session_id) = params.get("sessionId") else {
-        let _ = request.respond(Response::from_string("Missing sessionId").with_status_code(400));
+        send_text_response(stream, StatusCode::BAD_REQUEST, "Missing sessionId").await;
         return;
     };
 
     if store.cancel_session(session_id) {
-        let _ = request.respond(Response::empty(StatusCode(200)));
+        send_text_response(stream, StatusCode::OK, "").await;
     } else {
-        let _ = request.respond(Response::from_string("Session not found").with_status_code(404));
+        send_text_response(stream, StatusCode::NOT_FOUND, "Session not found").await;
     }
 }
 
@@ -272,4 +369,149 @@ fn parse_query(query: &str) -> HashMap<String, String> {
         }
     }
     map
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::generate_identity;
+    use crate::tls::{build_server_config, connect_quic, ALPN_H3};
+    use serde::{Deserialize, Serialize};
+    use std::net::{IpAddr, UdpSocket};
+    use uuid::Uuid;
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TestPrepareRequest {
+        files: HashMap<String, TestPrepareEntry>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TestPrepareEntry {
+        id: String,
+        file_name: String,
+        size: u64,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct TestPrepareResponse {
+        session_id: String,
+        files: HashMap<String, String>,
+    }
+
+    #[tokio::test]
+    async fn h3_prepare_and_upload_roundtrip_over_mtls_quic() {
+        let server_id = generate_identity().unwrap();
+        let client_id = generate_identity().unwrap();
+        let dest_dir = std::env::temp_dir().join(format!("rdesk_h3_test_{}", Uuid::new_v4()));
+        fs::create_dir_all(&dest_dir).unwrap();
+
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let server_config = build_server_config(&server_id).unwrap();
+        let server_ep = quinn::Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(server_config),
+            socket,
+            Arc::new(quinn::TokioRuntime),
+        )
+        .unwrap();
+
+        let store = Arc::new(SessionStore::new());
+        let accept_ep = server_ep.clone();
+        let accept_dest = dest_dir.clone();
+        tokio::spawn(async move {
+            if let Some(incoming) = accept_ep.accept().await {
+                if let Ok(conn) = incoming.await {
+                    handle_h3_connection(conn, store, accept_dest).await;
+                }
+            }
+        });
+
+        let (client_ep, client_conn) = connect_quic(
+            IpAddr::from([127, 0, 0, 1]),
+            port,
+            &client_id,
+            Some(&server_id.fingerprint),
+            ALPN_H3,
+        )
+        .await
+        .unwrap();
+
+        let (mut driver, mut send_request) =
+            h3::client::new(h3_quinn::Connection::new(client_conn.clone()))
+                .await
+                .unwrap();
+        tokio::spawn(async move {
+            let _ = std::future::poll_fn(|cx| driver.poll_close(cx)).await;
+        });
+
+        let payload_bytes = b"hello http3 quic mtls transfer!";
+        let mut files = HashMap::new();
+        files.insert(
+            "f0".to_string(),
+            TestPrepareEntry {
+                id: "f0".to_string(),
+                file_name: "greeting.txt".to_string(),
+                size: payload_bytes.len() as u64,
+            },
+        );
+        let prepare_body = serde_json::to_vec(&TestPrepareRequest { files }).unwrap();
+
+        let prepare_req = Request::builder()
+            .method(Method::POST)
+            .uri("https://rdesk/api/transfer/prepare-upload")
+            .header("content-type", "application/json")
+            .body(())
+            .unwrap();
+        let mut stream = send_request.send_request(prepare_req).await.unwrap();
+        stream.send_data(Bytes::from(prepare_body)).await.unwrap();
+        stream.finish().await.unwrap();
+
+        let resp = stream.recv_response().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let mut resp_bytes = Vec::new();
+        while let Some(mut chunk) = stream.recv_data().await.unwrap() {
+            while chunk.has_remaining() {
+                let b = chunk.chunk();
+                resp_bytes.extend_from_slice(b);
+                let l = b.len();
+                chunk.advance(l);
+            }
+        }
+        let prepared: TestPrepareResponse = serde_json::from_slice(&resp_bytes).unwrap();
+        let token = prepared.files.get("f0").unwrap();
+
+        let upload_uri = format!(
+            "https://rdesk/api/transfer/upload?sessionId={}&fileId=f0&token={}",
+            prepared.session_id, token
+        );
+        let upload_req = Request::builder()
+            .method(Method::POST)
+            .uri(upload_uri)
+            .header("content-type", "application/octet-stream")
+            .header("content-length", payload_bytes.len())
+            .body(())
+            .unwrap();
+        let mut upload_stream = send_request.send_request(upload_req).await.unwrap();
+        upload_stream
+            .send_data(Bytes::from_static(payload_bytes))
+            .await
+            .unwrap();
+        upload_stream.finish().await.unwrap();
+
+        let upload_resp = upload_stream.recv_response().await.unwrap();
+        assert_eq!(upload_resp.status(), StatusCode::OK);
+
+        let saved = fs::read(dest_dir.join("greeting.txt")).unwrap();
+        assert_eq!(saved, payload_bytes);
+
+        client_conn.close(0u32.into(), b"done");
+        client_ep.wait_idle().await;
+        server_ep.close(0u32.into(), b"done");
+        let _ = fs::remove_dir_all(&dest_dir);
+    }
 }

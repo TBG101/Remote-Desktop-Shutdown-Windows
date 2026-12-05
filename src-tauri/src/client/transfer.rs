@@ -1,36 +1,37 @@
 use std::collections::HashMap;
-use std::io;
+use std::net::IpAddr;
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bytes::Bytes;
-use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use bytes::{Buf, Bytes};
+use http::{Method, Request};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 use tokio::fs::File;
 use tokio::io::AsyncReadExt;
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
+use tokio::sync::Mutex;
 
 use crate::client::models::{RdeskHost, TransferProgress, TransferStatus};
+use crate::identity::IdentityState;
+use crate::tls::{connect_quic, ALPN_H3};
 
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(32);
 
+type H3SendRequest = h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>;
+
 pub struct TransferState {
-    client: reqwest::Client,
     canceled: Arc<AtomicBool>,
     active_session: Mutex<Option<ActiveSession>>,
 }
 
 #[derive(Clone)]
 struct ActiveSession {
-    address: String,
-    port: u16,
+    send_request: H3SendRequest,
     session_id: String,
 }
 
@@ -65,16 +66,14 @@ struct OpenedFile {
 impl TransferState {
     pub fn new() -> Self {
         Self {
-            client: reqwest::Client::new(),
             canceled: Arc::new(AtomicBool::new(false)),
             active_session: Mutex::new(None),
         }
     }
 
-    fn set_active_session(&self, session: Option<ActiveSession>) {
-        if let Ok(mut guard) = self.active_session.lock() {
-            *guard = session;
-        }
+    async fn set_active_session(&self, session: Option<ActiveSession>) {
+        let mut guard = self.active_session.lock().await;
+        *guard = session;
     }
 }
 
@@ -125,22 +124,45 @@ fn file_name_from_raw_path(raw: &str) -> String {
         .to_string()
 }
 
+async fn read_h3_response_body(
+    stream: &mut h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>,
+) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    while let Some(mut chunk) = stream
+        .recv_data()
+        .await
+        .map_err(|e| format!("Failed reading HTTP/3 response body: {e}"))?
+    {
+        while chunk.has_remaining() {
+            let bytes = chunk.chunk();
+            out.extend_from_slice(bytes);
+            let len = bytes.len();
+            chunk.advance(len);
+        }
+    }
+    Ok(out)
+}
+
 #[tauri::command]
 pub async fn send_files(
     app: AppHandle,
     host: RdeskHost,
     paths: Vec<String>,
     state: State<'_, TransferState>,
+    identity: State<'_, IdentityState>,
 ) -> Result<(), String> {
-    let transfer_port = host
-        .transfer_port
-        .ok_or_else(|| "Host does not advertise a transfer port".to_string())?;
+    let transfer_port = host.transfer_port.unwrap_or(host.port);
     if paths.is_empty() {
         return Ok(());
     }
 
+    let ip: IpAddr = host
+        .address
+        .parse()
+        .map_err(|e| format!("Invalid host address '{}': {e}", host.address))?;
+
     state.canceled.store(false, Ordering::SeqCst);
-    state.set_active_session(None);
+    state.set_active_session(None).await;
 
     let mut files = Vec::with_capacity(paths.len());
     let mut total_bytes: u64 = 0;
@@ -198,54 +220,136 @@ pub async fn send_files(
         by_id.insert(f.id.clone(), f);
     }
 
-    let prepare_url = format!(
-        "http://{}:{}/api/transfer/prepare-upload",
-        host.address, transfer_port
-    );
-
-    let prepare_res = match state
-        .client
-        .post(&prepare_url)
-        .json(&PrepareRequestOwned {
-            files: owned_entries,
-        })
-        .send()
-        .await
+    let (client_ep, conn) = match connect_quic(
+        ip,
+        transfer_port,
+        identity.identity(),
+        host.fingerprint.as_deref(),
+        ALPN_H3,
+    )
+    .await
     {
-        Ok(res) => res,
+        Ok(pair) => pair,
+        Err(err) => {
+            let msg = format!("Connection failed: {err}");
+            emit_error(&app, total_files, 0, total_bytes, &msg);
+            return Err(msg);
+        }
+    };
+
+    let (mut driver, mut send_request) =
+        match h3::client::new(h3_quinn::Connection::new(conn.clone())).await {
+            Ok(pair) => pair,
+            Err(err) => {
+                let msg = format!("HTTP/3 setup failed: {err}");
+                emit_error(&app, total_files, 0, total_bytes, &msg);
+                conn.close(0u32.into(), b"h3-init-failed");
+                return Err(msg);
+            }
+        };
+
+    let driver_task = tokio::spawn(async move {
+        let _ = std::future::poll_fn(|cx| driver.poll_close(cx)).await;
+    });
+
+    let prepare_body = match serde_json::to_vec(&PrepareRequestOwned {
+        files: owned_entries,
+    }) {
+        Ok(b) => b,
+        Err(err) => {
+            let msg = format!("Failed to serialize prepare request: {err}");
+            emit_error(&app, total_files, 0, total_bytes, &msg);
+            conn.close(0u32.into(), b"serialize-error");
+            driver_task.abort();
+            return Err(msg);
+        }
+    };
+
+    let prepare_req = Request::builder()
+        .method(Method::POST)
+        .uri("https://rdesk/api/transfer/prepare-upload")
+        .header("content-type", "application/json")
+        .body(())
+        .map_err(|e| format!("Invalid prepare URI: {e}"))?;
+
+    let mut prepare_stream = match send_request.send_request(prepare_req).await {
+        Ok(s) => s,
         Err(err) => {
             let msg = format!("Prepare request failed: {err}");
             emit_error(&app, total_files, 0, total_bytes, &msg);
+            conn.close(0u32.into(), b"prepare-failed");
+            driver_task.abort();
             return Err(msg);
+        }
+    };
+
+    if let Err(err) = prepare_stream.send_data(Bytes::from(prepare_body)).await {
+        let msg = format!("Prepare send failed: {err}");
+        emit_error(&app, total_files, 0, total_bytes, &msg);
+        conn.close(0u32.into(), b"prepare-send-failed");
+        driver_task.abort();
+        return Err(msg);
+    }
+    if let Err(err) = prepare_stream.finish().await {
+        let msg = format!("Prepare finish failed: {err}");
+        emit_error(&app, total_files, 0, total_bytes, &msg);
+        conn.close(0u32.into(), b"prepare-finish-failed");
+        driver_task.abort();
+        return Err(msg);
+    }
+
+    let prepare_res = match prepare_stream.recv_response().await {
+        Ok(r) => r,
+        Err(err) => {
+            let msg = format!("Prepare response failed: {err}");
+            emit_error(&app, total_files, 0, total_bytes, &msg);
+            conn.close(0u32.into(), b"prepare-recv-failed");
+            driver_task.abort();
+            return Err(msg);
+        }
+    };
+
+    let prepare_bytes = match read_h3_response_body(&mut prepare_stream).await {
+        Ok(b) => b,
+        Err(err) => {
+            emit_error(&app, total_files, 0, total_bytes, &err);
+            conn.close(0u32.into(), b"prepare-body-failed");
+            driver_task.abort();
+            return Err(err);
         }
     };
 
     if !prepare_res.status().is_success() {
         let status = prepare_res.status();
-        let body = prepare_res.text().await.unwrap_or_default();
+        let body = String::from_utf8_lossy(&prepare_bytes);
         let msg = format!("Prepare failed ({status}): {body}");
         emit_error(&app, total_files, 0, total_bytes, &msg);
+        conn.close(0u32.into(), b"prepare-status-error");
+        driver_task.abort();
         return Err(msg);
     }
 
-    let prepared: PrepareResponse = match prepare_res.json().await {
+    let prepared: PrepareResponse = match serde_json::from_slice(&prepare_bytes) {
         Ok(p) => p,
         Err(err) => {
             let msg = format!("Invalid prepare response: {err}");
             emit_error(&app, total_files, 0, total_bytes, &msg);
+            conn.close(0u32.into(), b"prepare-json-error");
+            driver_task.abort();
             return Err(msg);
         }
     };
 
     let session_id = prepared.session_id.clone();
-    state.set_active_session(Some(ActiveSession {
-        address: host.address.clone(),
-        port: transfer_port,
-        session_id: session_id.clone(),
-    }));
+    state
+        .set_active_session(Some(ActiveSession {
+            send_request: send_request.clone(),
+            session_id: session_id.clone(),
+        }))
+        .await;
 
     let mut completed_files = 0usize;
-    let total_sent = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let mut total_sent: u64 = 0;
 
     for (file_id, token) in prepared.files {
         if state.canceled.load(Ordering::SeqCst) {
@@ -254,10 +358,13 @@ pub async fn send_files(
                 total_files,
                 completed_files,
                 "",
-                total_sent.load(Ordering::Relaxed),
+                total_sent,
                 total_bytes,
             );
-            state.set_active_session(None);
+            state.set_active_session(None).await;
+            conn.close(0u32.into(), b"canceled");
+            driver_task.abort();
+            drop(client_ep);
             return Ok(());
         }
 
@@ -265,112 +372,171 @@ pub async fn send_files(
             continue;
         };
 
-        let file = File::from_std(local.file);
-        let (tx, rx) = mpsc::channel::<io::Result<Bytes>>(4);
-        let canceled_flag = Arc::clone(&state.canceled);
-        let sent_counter = Arc::clone(&total_sent);
-        let app_clone = app.clone();
-        let file_name = local.name.clone();
-
-        tokio::spawn(async move {
-            let mut reader = file;
-            let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
-            let mut last_emit = Instant::now() - PROGRESS_THROTTLE;
-
-            loop {
-                if canceled_flag.load(Ordering::SeqCst) {
-                    let _ = tx
-                        .send(Err(io::Error::new(
-                            io::ErrorKind::Interrupted,
-                            "Transfer canceled",
-                        )))
-                        .await;
-                    break;
-                }
-
-                match reader.read(&mut buf).await {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        let bytes = Bytes::copy_from_slice(&buf[..n]);
-                        if tx.send(Ok(bytes)).await.is_err() {
-                            break;
-                        }
-                        let new_sent = sent_counter.fetch_add(n as u64, Ordering::Relaxed) + n as u64;
-                        if last_emit.elapsed() >= PROGRESS_THROTTLE {
-                            last_emit = Instant::now();
-                            emit_progress(
-                                &app_clone,
-                                TransferProgress {
-                                    status: TransferStatus::Uploading,
-                                    total_files,
-                                    completed_files,
-                                    current_file_name: file_name.clone(),
-                                    bytes_sent: new_sent,
-                                    total_bytes,
-                                    error_message: None,
-                                },
-                            );
-                        }
-                    }
-                    Err(err) => {
-                        let _ = tx.send(Err(err)).await;
-                        break;
-                    }
-                }
-            }
-        });
-
-        let upload_res = state
-            .client
-            .post(format!(
-                "http://{}:{}/api/transfer/upload",
-                host.address, transfer_port
-            ))
-            .query(&[
-                ("sessionId", session_id.as_str()),
-                ("fileId", file_id.as_str()),
-                ("token", token.as_str()),
-            ])
-            .header(CONTENT_TYPE, "application/octet-stream")
-            .header(CONTENT_LENGTH, local.size)
-            .body(reqwest::Body::wrap_stream(ReceiverStream::new(rx)))
-            .send()
-            .await;
-
-        if state.canceled.load(Ordering::SeqCst) {
-            emit_canceled(
-                &app,
-                total_files,
-                completed_files,
-                &local.name,
-                total_sent.load(Ordering::Relaxed),
-                total_bytes,
-            );
-            state.set_active_session(None);
-            return Ok(());
-        }
-
-        let res = match upload_res {
+        let upload_uri = format!(
+            "https://rdesk/api/transfer/upload?sessionId={session_id}&fileId={file_id}&token={token}"
+        );
+        let upload_req = match Request::builder()
+            .method(Method::POST)
+            .uri(upload_uri)
+            .header("content-type", "application/octet-stream")
+            .header("content-length", local.size)
+            .body(())
+        {
             Ok(r) => r,
             Err(err) => {
+                let msg = format!("Invalid upload URI for '{}': {err}", local.name);
+                emit_error(&app, total_files, total_sent, total_bytes, &msg);
+                state.set_active_session(None).await;
+                conn.close(0u32.into(), b"upload-uri-error");
+                driver_task.abort();
+                return Err(msg);
+            }
+        };
+
+        let mut upload_stream = match send_request.send_request(upload_req).await {
+            Ok(s) => s,
+            Err(err) => {
                 let msg = format!("Upload failed for '{}': {err}", local.name);
-                emit_error(&app, total_files, total_sent.load(Ordering::Relaxed), total_bytes, &msg);
-                state.set_active_session(None);
+                emit_error(&app, total_files, total_sent, total_bytes, &msg);
+                state.set_active_session(None).await;
+                conn.close(0u32.into(), b"upload-start-failed");
+                driver_task.abort();
+                return Err(msg);
+            }
+        };
+
+        let mut reader = File::from_std(local.file);
+        let mut buf = vec![0u8; STREAM_CHUNK_SIZE];
+        let mut last_emit = Instant::now() - PROGRESS_THROTTLE;
+
+        loop {
+            if state.canceled.load(Ordering::SeqCst) {
+                emit_canceled(
+                    &app,
+                    total_files,
+                    completed_files,
+                    &local.name,
+                    total_sent,
+                    total_bytes,
+                );
+                state.set_active_session(None).await;
+                conn.close(0u32.into(), b"canceled");
+                driver_task.abort();
+                drop(client_ep);
+                return Ok(());
+            }
+
+            match reader.read(&mut buf).await {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Err(err) = upload_stream
+                        .send_data(Bytes::copy_from_slice(&buf[..n]))
+                        .await
+                    {
+                        if state.canceled.load(Ordering::SeqCst) {
+                            emit_canceled(
+                                &app,
+                                total_files,
+                                completed_files,
+                                &local.name,
+                                total_sent,
+                                total_bytes,
+                            );
+                            state.set_active_session(None).await;
+                            conn.close(0u32.into(), b"canceled");
+                            driver_task.abort();
+                            drop(client_ep);
+                            return Ok(());
+                        }
+                        let msg = format!("Upload failed for '{}': {err}", local.name);
+                        emit_error(&app, total_files, total_sent, total_bytes, &msg);
+                        state.set_active_session(None).await;
+                        conn.close(0u32.into(), b"upload-write-failed");
+                        driver_task.abort();
+                        return Err(msg);
+                    }
+
+                    total_sent += n as u64;
+                    if last_emit.elapsed() >= PROGRESS_THROTTLE {
+                        last_emit = Instant::now();
+                        emit_progress(
+                            &app,
+                            TransferProgress {
+                                status: TransferStatus::Uploading,
+                                total_files,
+                                completed_files,
+                                current_file_name: local.name.clone(),
+                                bytes_sent: total_sent,
+                                total_bytes,
+                                error_message: None,
+                            },
+                        );
+                    }
+                }
+                Err(err) => {
+                    let msg = format!("Read failed for '{}': {err}", local.name);
+                    emit_error(&app, total_files, total_sent, total_bytes, &msg);
+                    state.set_active_session(None).await;
+                    conn.close(0u32.into(), b"file-read-failed");
+                    driver_task.abort();
+                    return Err(msg);
+                }
+            }
+        }
+
+        if let Err(err) = upload_stream.finish().await {
+            let msg = format!("Upload finish failed for '{}': {err}", local.name);
+            emit_error(&app, total_files, total_sent, total_bytes, &msg);
+            state.set_active_session(None).await;
+            conn.close(0u32.into(), b"upload-finish-failed");
+            driver_task.abort();
+            return Err(msg);
+        }
+
+        let res = match upload_stream.recv_response().await {
+            Ok(r) => r,
+            Err(err) => {
+                if state.canceled.load(Ordering::SeqCst) {
+                    emit_canceled(
+                        &app,
+                        total_files,
+                        completed_files,
+                        &local.name,
+                        total_sent,
+                        total_bytes,
+                    );
+                    state.set_active_session(None).await;
+                    conn.close(0u32.into(), b"canceled");
+                    driver_task.abort();
+                    drop(client_ep);
+                    return Ok(());
+                }
+                let msg = format!("Upload failed for '{}': {err}", local.name);
+                emit_error(&app, total_files, total_sent, total_bytes, &msg);
+                state.set_active_session(None).await;
+                conn.close(0u32.into(), b"upload-resp-failed");
+                driver_task.abort();
                 return Err(msg);
             }
         };
 
         if !res.status().is_success() {
             let msg = format!("Upload failed ({}) for '{}'", res.status(), local.name);
-            emit_error(&app, total_files, total_sent.load(Ordering::Relaxed), total_bytes, &msg);
-            state.set_active_session(None);
+            emit_error(&app, total_files, total_sent, total_bytes, &msg);
+            state.set_active_session(None).await;
+            conn.close(0u32.into(), b"upload-status-error");
+            driver_task.abort();
             return Err(msg);
         }
 
         completed_files += 1;
     }
 
-    state.set_active_session(None);
+    state.set_active_session(None).await;
+    conn.close(0u32.into(), b"done");
+    driver_task.abort();
+    drop(client_ep);
+
     emit_progress(
         &app,
         TransferProgress {
@@ -391,22 +557,16 @@ pub async fn send_files(
 pub async fn cancel_transfer(state: State<'_, TransferState>) -> Result<(), String> {
     state.canceled.store(true, Ordering::SeqCst);
 
-    let session = state
-        .active_session
-        .lock()
-        .ok()
-        .and_then(|g| g.clone());
+    let session = state.active_session.lock().await.clone();
 
-    if let Some(s) = session {
-        let _ = state
-            .client
-            .post(format!(
-                "http://{}:{}/api/transfer/cancel",
-                s.address, s.port
-            ))
-            .query(&[("sessionId", s.session_id.as_str())])
-            .send()
-            .await;
+    if let Some(mut s) = session {
+        let uri = format!("https://rdesk/api/transfer/cancel?sessionId={}", s.session_id);
+        if let Ok(req) = Request::builder().method(Method::POST).uri(uri).body(()) {
+            if let Ok(mut stream) = s.send_request.send_request(req).await {
+                let _ = stream.finish().await;
+                let _ = stream.recv_response().await;
+            }
+        }
     }
 
     Ok(())
