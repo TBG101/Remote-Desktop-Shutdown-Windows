@@ -15,6 +15,11 @@ fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri::Manager;
+    use tauri_plugin_autostart::ManagerExt;
+
+    if let Err(err) = app.autolaunch().enable() {
+        eprintln!("Failed to enable autostart: {err}");
+    }
 
     host::start_host_daemon();
 
@@ -65,9 +70,19 @@ fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_fs::init());
+
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ));
+    }
+
+    builder
         .manage(DiscoveryState::new())
         .manage(RemoteState::new())
         .manage(TransferState::new())
