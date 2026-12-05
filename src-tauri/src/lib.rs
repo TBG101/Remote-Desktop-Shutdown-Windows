@@ -1,5 +1,8 @@
+use std::path::PathBuf;
+
+use tauri::Manager;
+
 mod client;
-#[cfg(desktop)]
 mod host;
 mod protocol;
 
@@ -14,14 +17,11 @@ use client::transfer::{cancel_transfer, send_files, TransferState};
 fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-    use tauri::Manager;
     use tauri_plugin_autostart::ManagerExt;
 
     if let Err(err) = app.autolaunch().enable() {
         eprintln!("Failed to enable autostart: {err}");
     }
-
-    host::start_host_daemon();
 
     let show_item = MenuItemBuilder::with_id("show", "Show").build(app)?;
     let quit_item = MenuItemBuilder::with_id("quit", "Quit").build(app)?;
@@ -68,8 +68,18 @@ fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+fn resolve_transfer_dir(app: &tauri::App) -> PathBuf {
+    app.path()
+        .download_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .or_else(|_| app.path().app_cache_dir())
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("RemoteControl")
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg_attr(not(desktop), allow(unused_mut))]
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
@@ -87,10 +97,11 @@ pub fn run() {
         .manage(RemoteState::new())
         .manage(TransferState::new())
         .setup(|app| {
+            let transfer_dir = resolve_transfer_dir(app);
+            host::start_host_daemon(transfer_dir);
+
             #[cfg(desktop)]
             setup_desktop(app)?;
-            #[cfg(not(desktop))]
-            let _ = app;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

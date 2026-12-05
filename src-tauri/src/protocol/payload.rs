@@ -332,6 +332,7 @@ pub struct KeyEvent {
 // ==========================================
 
 /// Decodes a serialized binary payload into any type implementing `DeserializeOwned`.
+#[cfg_attr(not(desktop), allow(dead_code))]
 pub fn decode<T: DeserializeOwned>(payload: &[u8]) -> io::Result<T> {
     rmp_serde::from_slice(payload).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }

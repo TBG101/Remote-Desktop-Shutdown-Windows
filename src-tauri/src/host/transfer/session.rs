@@ -19,7 +19,6 @@ pub struct FileMetadata {
     pub id: String,
     pub file_name: String,
     pub size: u64,
-    #[allow(dead_code)]
     pub file_type: Option<String>,
 }
 
@@ -34,9 +33,21 @@ pub struct PrepareUploadResponse {
 pub struct ExpectedFile {
     pub token: String,
     pub size: u64,
+    pub safe_name: String,
+    pub file_type: Option<String>,
     pub temp_path: PathBuf,
     pub final_path: PathBuf,
     pub completed: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct ValidatedUpload {
+    pub session: Arc<TransferSession>,
+    pub temp_path: PathBuf,
+    pub final_path: PathBuf,
+    pub safe_name: String,
+    pub file_type: Option<String>,
+    pub size: u64,
 }
 
 #[derive(Debug)]
@@ -97,6 +108,8 @@ impl SessionStore {
                 ExpectedFile {
                     token,
                     size: meta.size,
+                    safe_name,
+                    file_type: meta.file_type,
                     temp_path,
                     final_path,
                     completed: false,
@@ -123,7 +136,7 @@ impl SessionStore {
         session_id: &str,
         file_id: &str,
         token: &str,
-    ) -> Result<(Arc<TransferSession>, PathBuf, PathBuf, u64), TransferError> {
+    ) -> Result<ValidatedUpload, TransferError> {
         let session = {
             let sessions = self.sessions.lock().unwrap();
             sessions
@@ -146,12 +159,14 @@ impl SessionStore {
             return Err(TransferError::AlreadyCompleted);
         }
 
-        Ok((
-            Arc::clone(&session),
-            entry.temp_path.clone(),
-            entry.final_path.clone(),
-            entry.size,
-        ))
+        Ok(ValidatedUpload {
+            session: Arc::clone(&session),
+            temp_path: entry.temp_path.clone(),
+            final_path: entry.final_path.clone(),
+            safe_name: entry.safe_name.clone(),
+            file_type: entry.file_type.clone(),
+            size: entry.size,
+        })
     }
 
     pub fn mark_completed(&self, session_id: &str, file_id: &str) {
@@ -283,18 +298,19 @@ mod tests {
             TransferError::InvalidToken
         );
 
-        let (_session, temp_path, final_path, size) =
-            store.validate_and_get_file(&res.session_id, "f1", token).unwrap();
-        assert_eq!(size, 5);
-        assert_eq!(final_path, temp_dir.join("hello.txt"));
+        let validated = store.validate_and_get_file(&res.session_id, "f1", token).unwrap();
+        assert_eq!(validated.size, 5);
+        assert_eq!(validated.safe_name, "hello.txt");
+        assert_eq!(validated.file_type.as_deref(), Some("text/plain"));
+        assert_eq!(validated.final_path, temp_dir.join("hello.txt"));
 
-        let mut f = File::create(&temp_path).unwrap();
+        let mut f = File::create(&validated.temp_path).unwrap();
         f.write_all(b"part").unwrap();
         drop(f);
-        assert!(temp_path.exists());
+        assert!(validated.temp_path.exists());
 
         assert!(store.cancel_session(&res.session_id));
-        assert!(!temp_path.exists());
+        assert!(!validated.temp_path.exists());
         assert_eq!(
             store.validate_and_get_file(&res.session_id, "f1", token).unwrap_err(),
             TransferError::SessionCanceled

@@ -1,9 +1,11 @@
+#[cfg(desktop)]
 use crate::protocol::payload::{
     self, KeyEvent, KeyText, MediaControl, MouseClick, MouseMove, MouseScroll, VolumeControl,
 };
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
 
+#[cfg(desktop)]
 use crate::host::{commands, control};
 use crate::protocol::command::Command;
 
@@ -19,7 +21,7 @@ pub fn handle_packet(
 
     _ = match Command::try_from(command_id) {
         Ok(cmd) => dispatch(cmd, payload),
-        Err(unknown) => {
+        Err(_unknown) => {
             // TODO: Add Logging
             Ok(())
         }
@@ -28,6 +30,7 @@ pub fn handle_packet(
     Ok(())
 }
 
+#[cfg(desktop)]
 fn dispatch(cmd: Command, payload: &[u8]) -> io::Result<()> {
     match cmd {
         Command::Shutdown | Command::ShutdownAll => commands::shutdown::shutdown(),
@@ -66,5 +69,11 @@ fn dispatch(cmd: Command, payload: &[u8]) -> io::Result<()> {
             control::keyboard::send_key_event(p);
         }
     }
+    Ok(())
+}
+
+#[cfg(not(desktop))]
+fn dispatch(cmd: Command, payload: &[u8]) -> io::Result<()> {
+    let _ = (cmd, payload);
     Ok(())
 }
