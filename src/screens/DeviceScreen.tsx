@@ -60,7 +60,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
 
   useEffect(() => {
     if (!isMobileHost) {
-      connectHost(host.address, host.port).catch((err) => {
+      connectHost(host.address, host.port, host.fingerprint).catch((err) => {
         console.error("Failed to connect host:", err);
       });
     }
@@ -78,7 +78,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
         disconnectHost().catch(() => {});
       }
     };
-  }, [host.address, host.port, isMobileHost]);
+  }, [host.address, host.port, host.fingerprint, isMobileHost]);
 
   const resetSentinel = useCallback(() => {
     const input = keyboardInputRef.current;

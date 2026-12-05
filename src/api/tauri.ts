@@ -36,8 +36,16 @@ export function onHostsUpdated(
   });
 }
 
-export function connectHost(address: string, port: number): Promise<void> {
-  return invoke("connect_host", { address, port });
+export function connectHost(
+  address: string,
+  port: number,
+  fingerprint?: string | null
+): Promise<void> {
+  return invoke("connect_host", {
+    address,
+    port,
+    fingerprint: fingerprint ?? null,
+  });
 }
 
 export function disconnectHost(): Promise<void> {

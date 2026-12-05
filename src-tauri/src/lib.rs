@@ -6,6 +6,7 @@ mod client;
 mod host;
 mod identity;
 mod protocol;
+mod tls;
 
 use client::discovery::{get_hosts, start_discovery, stop_discovery, DiscoveryState};
 use client::remote::{
@@ -114,11 +115,11 @@ pub fn run() {
                     generate_identity().expect("ephemeral device identity generation failed")
                 }
             };
-            let fingerprint = device_identity.fingerprint.clone();
+            let host_identity = device_identity.clone();
             app.manage(IdentityState::new(device_identity));
 
             let transfer_dir = resolve_transfer_dir(app);
-            host::start_host_daemon(transfer_dir, fingerprint);
+            host::start_host_daemon(transfer_dir, host_identity);
 
             #[cfg(desktop)]
             setup_desktop(app)?;
