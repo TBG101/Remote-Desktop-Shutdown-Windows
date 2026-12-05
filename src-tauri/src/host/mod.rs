@@ -1,12 +1,14 @@
+use std::path::PathBuf;
 use std::thread;
 
 pub mod commands;
+#[cfg(desktop)]
 pub mod control;
 pub mod discovery;
 pub mod network;
 pub mod transfer;
 
-pub fn start_host_daemon() {
+pub fn start_host_daemon(download_dir: PathBuf) {
     let hostname = match commands::hostname::get_hostname() {
         Ok(hostname) => hostname,
         Err(err) => {
@@ -24,7 +26,7 @@ pub fn start_host_daemon() {
 
     if let Some((server, _port)) = transfer_server {
         thread::spawn(move || {
-            transfer::server::run_server(server);
+            transfer::server::run_server(server, download_dir);
         });
     }
 

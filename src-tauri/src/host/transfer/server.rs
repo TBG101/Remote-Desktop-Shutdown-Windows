@@ -1,13 +1,15 @@
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
 
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
-use crate::host::transfer::session::{PrepareUploadRequest, SessionStore, TransferError};
+use crate::host::transfer::session::{
+    PrepareUploadRequest, SessionStore, TransferError, ValidatedUpload,
+};
 
 pub const DEFAULT_TRANSFER_PORT: u16 = 8889;
 const MAX_PREPARE_BODY_BYTES: usize = 1024 * 1024; // 1 MB
@@ -28,8 +30,7 @@ pub fn bind_server() -> io::Result<(Server, u16)> {
     Ok((server, port))
 }
 
-pub fn run_server(server: Server) {
-    let dest_dir = resolve_download_dir();
+pub fn run_server(server: Server, dest_dir: PathBuf) {
     let _ = fs::create_dir_all(&dest_dir);
 
     let store = Arc::new(SessionStore::new());
@@ -42,13 +43,6 @@ pub fn run_server(server: Server) {
             handle_request(request, &store, &dest_dir);
         });
     }
-}
-
-fn resolve_download_dir() -> PathBuf {
-    dirs::download_dir()
-        .or_else(dirs::home_dir)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("RemoteControl")
 }
 
 fn handle_request(request: Request, store: &SessionStore, dest_dir: &PathBuf) {
@@ -129,26 +123,32 @@ fn handle_upload(
         return;
     };
 
-    let (session, temp_path, final_path, _expected_size) =
-        match store.validate_and_get_file(session_id, file_id, token) {
-            Ok(v) => v,
-            Err(TransferError::SessionNotFound | TransferError::FileNotFound) => {
-                let _ = request.respond(Response::from_string("Not Found").with_status_code(404));
-                return;
-            }
-            Err(TransferError::InvalidToken) => {
-                let _ = request.respond(Response::from_string("Forbidden").with_status_code(403));
-                return;
-            }
-            Err(TransferError::SessionCanceled) => {
-                let _ = request.respond(Response::from_string("Canceled").with_status_code(409));
-                return;
-            }
-            Err(TransferError::AlreadyCompleted) => {
-                let _ = request.respond(Response::from_string("Already uploaded").with_status_code(409));
-                return;
-            }
-        };
+    let ValidatedUpload {
+        session,
+        temp_path,
+        final_path,
+        safe_name,
+        file_type,
+        size: _expected_size,
+    } = match store.validate_and_get_file(session_id, file_id, token) {
+        Ok(v) => v,
+        Err(TransferError::SessionNotFound | TransferError::FileNotFound) => {
+            let _ = request.respond(Response::from_string("Not Found").with_status_code(404));
+            return;
+        }
+        Err(TransferError::InvalidToken) => {
+            let _ = request.respond(Response::from_string("Forbidden").with_status_code(403));
+            return;
+        }
+        Err(TransferError::SessionCanceled) => {
+            let _ = request.respond(Response::from_string("Canceled").with_status_code(409));
+            return;
+        }
+        Err(TransferError::AlreadyCompleted) => {
+            let _ = request.respond(Response::from_string("Already uploaded").with_status_code(409));
+            return;
+        }
+    };
 
     let file = match File::create(&temp_path) {
         Ok(f) => f,
@@ -203,7 +203,7 @@ fn handle_upload(
         return;
     }
 
-    if fs::rename(&temp_path, &final_path).is_err() {
+    if finalize_upload(&temp_path, &final_path, &safe_name, file_type.as_deref()).is_err() {
         let _ = fs::remove_file(&temp_path);
         let _ = request.respond(Response::from_string("Finalize failed").with_status_code(500));
         return;
@@ -211,6 +211,37 @@ fn handle_upload(
 
     store.mark_completed(session_id, file_id);
     let _ = request.respond(Response::empty(StatusCode(200)));
+}
+
+fn finalize_upload(
+    temp_path: &Path,
+    final_path: &Path,
+    safe_name: &str,
+    file_type: Option<&str>,
+) -> io::Result<()> {
+    #[cfg(target_os = "android")]
+    {
+        match crate::host::transfer::android_store::publish_to_public_downloads(
+            temp_path,
+            safe_name,
+            file_type,
+        ) {
+            Ok(()) => {
+                let _ = fs::remove_file(temp_path);
+                return Ok(());
+            }
+            Err(err) => {
+                eprintln!(
+                    "Failed to publish to Android public Downloads ({err}); falling back to app downloads"
+                );
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    let _ = (safe_name, file_type);
+
+    fs::rename(temp_path, final_path)
 }
 
 fn handle_cancel(

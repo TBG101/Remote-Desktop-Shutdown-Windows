@@ -33,6 +33,34 @@ fn current_os() -> &'static str {
     }
 }
 
+pub(crate) fn sanitize_mdns_host_label(name: &str) -> String {
+    let mut label = String::with_capacity(name.len().min(63));
+    let mut last_was_hyphen = true;
+
+    for ch in name.chars() {
+        if label.len() >= 63 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() {
+            label.push(ch.to_ascii_lowercase());
+            last_was_hyphen = false;
+        } else if !last_was_hyphen {
+            label.push('-');
+            last_was_hyphen = true;
+        }
+    }
+
+    while label.ends_with('-') {
+        label.pop();
+    }
+
+    if label.is_empty() {
+        "rdesk-host".to_string()
+    } else {
+        label
+    }
+}
+
 pub fn advertise(hostname: &str, transfer_port: Option<u16>) -> Result<(), Box<dyn std::error::Error>> {
     let mdns = ServiceDaemon::new()?;
 
@@ -45,10 +73,11 @@ pub fn advertise(hostname: &str, transfer_port: Option<u16>) -> Result<(), Box<d
         properties.push(("transfer_port", p));
     }
 
+    let host_label = sanitize_mdns_host_label(hostname);
     let info = ServiceInfo::new(
         SERVICE_TYPE,
         hostname,
-        &format!("{hostname}.local."),
+        &format!("{host_label}.local."),
         "",
         COMMAND_PORT,
         properties.as_slice(),
@@ -62,8 +91,25 @@ pub fn advertise(hostname: &str, transfer_port: Option<u16>) -> Result<(), Box<d
     Ok(())
 }
 
+#[cfg_attr(not(desktop), allow(dead_code))]
 pub fn shutdown() {
     if let Some(daemon) = DAEMON.get() {
         let _ = daemon.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_mdns_host_label;
+
+    #[test]
+    fn sanitizes_spaces_and_punctuation_for_mdns_host() {
+        assert_eq!(sanitize_mdns_host_label("Pixel 8 Pro"), "pixel-8-pro");
+        assert_eq!(sanitize_mdns_host_label("  My_PC!! "), "my-pc");
+        assert_eq!(sanitize_mdns_host_label("---"), "rdesk-host");
+        assert_eq!(sanitize_mdns_host_label(""), "rdesk-host");
+
+        let long_name = "a".repeat(80);
+        assert_eq!(sanitize_mdns_host_label(&long_name).len(), 63);
     }
 }
