@@ -35,6 +35,7 @@ import { MouseActionsBar } from "../components/device/MouseActionsBar";
 import { ScrollStrip } from "../components/device/ScrollStrip";
 import { Touchpad } from "../components/device/Touchpad";
 import { TransferProgressDialog } from "../components/device/TransferProgressDialog";
+import { UploadOnlyPanel } from "../components/device/UploadOnlyPanel";
 
 const SENTINEL = "\u200B";
 
@@ -44,6 +45,7 @@ interface DeviceScreenProps {
 }
 
 export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
+  const isMobileHost = host.deviceType === "android" || host.deviceType === "ios";
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [activeModifiers, setActiveModifiers] = useState<Set<KeyModifier>>(
     () => new Set()
@@ -57,9 +59,11 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
   const keyboardInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    connectHost(host.address, host.port).catch((err) => {
-      console.error("Failed to connect host:", err);
-    });
+    if (!isMobileHost) {
+      connectHost(host.address, host.port).catch((err) => {
+        console.error("Failed to connect host:", err);
+      });
+    }
 
     let unlisten: (() => void) | undefined;
     onTransferProgress((progress) => {
@@ -70,9 +74,11 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
 
     return () => {
       unlisten?.();
-      disconnectHost().catch(() => {});
+      if (!isMobileHost) {
+        disconnectHost().catch(() => {});
+      }
     };
-  }, [host.address, host.port]);
+  }, [host.address, host.port, isMobileHost]);
 
   const resetSentinel = useCallback(() => {
     const input = keyboardInputRef.current;
@@ -193,6 +199,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
         address={host.address}
         keyboardOpen={keyboardOpen}
         canSendFiles={host.transferPort != null}
+        mobileHost={isMobileHost}
         onBack={onBack}
         onToggleKeyboard={toggleKeyboard}
         onSendFiles={handleSendFiles}
@@ -200,121 +207,137 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
         onShutdown={() => setConfirmKind("shutdown")}
       />
 
-      <MediaControlBar
-        onMedia={(action: MediaAction) =>
-          sendMedia(action).catch((err) =>
-            console.error("Media failed:", err)
-          )
-        }
-        onVolume={(action: VolumeAction) =>
-          sendVolume(action).catch((err) =>
-            console.error("Volume failed:", err)
-          )
-        }
-      />
-
-      <div className="flex min-h-0 flex-1 gap-2.5">
-        <Touchpad
-          onMove={(dx, dy) =>
-            sendMouseMove(dx, dy).catch((err) =>
-              console.error("Move failed:", err)
-            )
-          }
-          onTap={() =>
-            sendMouseClick(MouseButton.Left, ClickAction.Click).catch((err) =>
-              console.error("Tap click failed:", err)
-            )
-          }
+      {isMobileHost ? (
+        <UploadOnlyPanel
+          hostName={host.name || host.address}
+          canSendFiles={host.transferPort != null}
+          onSendFiles={handleSendFiles}
         />
-        <ScrollStrip
-          onScroll={(amount, axis) =>
-            sendMouseScroll(amount, axis).catch((err) =>
-              console.error("Scroll failed:", err)
-            )
-          }
-        />
-      </div>
-
-      {keyboardOpen ? (
+      ) : (
         <>
-          <input
-            ref={keyboardInputRef}
-            className="fixed bottom-0 -left-[9999px] h-px w-px border-none p-0 opacity-0"
-            type="text"
-            defaultValue={SENTINEL}
-            autoCorrect="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            enterKeyHint="send"
-            onChange={(e) => handleKeyboardChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                handleSpecialKey(RemoteKey.Return);
-                resetSentinel();
-              } else if (e.key === "Escape") {
-                e.preventDefault();
-                handleSpecialKey(RemoteKey.Escape);
+          <MediaControlBar
+            onMedia={(action: MediaAction) =>
+              sendMedia(action).catch((err) =>
+                console.error("Media failed:", err)
+              )
+            }
+            onVolume={(action: VolumeAction) =>
+              sendVolume(action).catch((err) =>
+                console.error("Volume failed:", err)
+              )
+            }
+          />
+
+          <div className="flex min-h-0 flex-1 gap-2.5">
+            <Touchpad
+              onMove={(dx, dy) =>
+                sendMouseMove(dx, dy).catch((err) =>
+                  console.error("Move failed:", err)
+                )
               }
+              onTap={() =>
+                sendMouseClick(MouseButton.Left, ClickAction.Click).catch((err) =>
+                  console.error("Tap click failed:", err)
+                )
+              }
+            />
+            <ScrollStrip
+              onScroll={(amount, axis) =>
+                sendMouseScroll(amount, axis).catch((err) =>
+                  console.error("Scroll failed:", err)
+                )
+              }
+            />
+          </div>
+
+          {keyboardOpen ? (
+            <>
+              <input
+                ref={keyboardInputRef}
+                className="fixed bottom-0 -left-[9999px] h-px w-px border-none p-0 opacity-0"
+                type="text"
+                defaultValue={SENTINEL}
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                enterKeyHint="send"
+                onChange={(e) => handleKeyboardChange(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleSpecialKey(RemoteKey.Return);
+                    resetSentinel();
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    handleSpecialKey(RemoteKey.Escape);
+                  }
+                }}
+              />
+              <KeyboardAccessoryBar
+                activeModifiers={activeModifiers}
+                onToggleModifier={toggleModifier}
+                onKey={handleSpecialKey}
+                onClose={toggleKeyboard}
+              />
+            </>
+          ) : (
+            <MouseActionsBar
+              onLeftDown={() =>
+                sendMouseClick(MouseButton.Left, ClickAction.Press).catch(
+                  () => {}
+                )
+              }
+              onLeftUp={() =>
+                sendMouseClick(MouseButton.Left, ClickAction.Release).catch(
+                  () => {}
+                )
+              }
+              onMiddle={() =>
+                sendMouseClick(MouseButton.Middle, ClickAction.Click).catch(
+                  () => {}
+                )
+              }
+              onRight={() =>
+                sendMouseClick(MouseButton.Right, ClickAction.Click).catch(
+                  () => {}
+                )
+              }
+            />
+          )}
+
+          <ConfirmDialog
+            open={confirmKind === "shutdown"}
+            icon={<Power size={26} />}
+            title="Shut down PC?"
+            description={`${host.address} will be turned off.`}
+            confirmLabel="Shut down"
+            tone="danger"
+            onCancel={() => setConfirmKind(null)}
+            onConfirm={() => {
+              setConfirmKind(null);
+              sendShutdown().catch((err) =>
+                console.error("Shutdown failed:", err)
+              );
             }}
           />
-          <KeyboardAccessoryBar
-            activeModifiers={activeModifiers}
-            onToggleModifier={toggleModifier}
-            onKey={handleSpecialKey}
-            onClose={toggleKeyboard}
+
+          <ConfirmDialog
+            open={confirmKind === "reboot"}
+            icon={<RotateCcw size={26} />}
+            title="Reboot PC?"
+            description={`${host.address} will be restarted.`}
+            confirmLabel="Reboot"
+            tone="warning"
+            onCancel={() => setConfirmKind(null)}
+            onConfirm={() => {
+              setConfirmKind(null);
+              sendReboot().catch((err) =>
+                console.error("Reboot failed:", err)
+              );
+            }}
           />
         </>
-      ) : (
-        <MouseActionsBar
-          onLeftDown={() =>
-            sendMouseClick(MouseButton.Left, ClickAction.Press).catch(() => {})
-          }
-          onLeftUp={() =>
-            sendMouseClick(MouseButton.Left, ClickAction.Release).catch(
-              () => {}
-            )
-          }
-          onMiddle={() =>
-            sendMouseClick(MouseButton.Middle, ClickAction.Click).catch(
-              () => {}
-            )
-          }
-          onRight={() =>
-            sendMouseClick(MouseButton.Right, ClickAction.Click).catch(() => {})
-          }
-        />
       )}
-
-      <ConfirmDialog
-        open={confirmKind === "shutdown"}
-        icon={<Power size={26} />}
-        title="Shut down PC?"
-        description={`${host.address} will be turned off.`}
-        confirmLabel="Shut down"
-        tone="danger"
-        onCancel={() => setConfirmKind(null)}
-        onConfirm={() => {
-          setConfirmKind(null);
-          sendShutdown().catch((err) =>
-            console.error("Shutdown failed:", err)
-          );
-        }}
-      />
-
-      <ConfirmDialog
-        open={confirmKind === "reboot"}
-        icon={<RotateCcw size={26} />}
-        title="Reboot PC?"
-        description={`${host.address} will be restarted.`}
-        confirmLabel="Reboot"
-        tone="warning"
-        onCancel={() => setConfirmKind(null)}
-        onConfirm={() => {
-          setConfirmKind(null);
-          sendReboot().catch((err) => console.error("Reboot failed:", err));
-        }}
-      />
 
       <TransferProgressDialog
         progress={transferProgress}
