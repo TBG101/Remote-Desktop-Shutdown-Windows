@@ -15,12 +15,14 @@ interface HomeScreenProps {
   isVisible: boolean;
   onSelectHost: (host: RdeskHost) => void;
   onOpenHistory: () => void;
+  onOpenSettings: () => void;
 }
 
 export function HomeScreen({
   isVisible,
   onSelectHost,
   onOpenHistory,
+  onOpenSettings,
 }: HomeScreenProps) {
   const [hosts, setHosts] = useState<RdeskHost[]>([]);
   const [hasError, setHasError] = useState(false);
@@ -79,6 +81,7 @@ export function HomeScreen({
         fingerprint={ownFingerprint}
         onRescan={handleRescan}
         onOpenHistory={onOpenHistory}
+        onOpenSettings={onOpenSettings}
       />
       <main className="flex flex-1 flex-col">
         {hasError ? (

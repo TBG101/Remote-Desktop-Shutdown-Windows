@@ -125,3 +125,48 @@ export interface DownloadHistoryEntry {
   senderFingerprint?: string | null;
   timestampMs: number;
 }
+
+export interface AppSettings {
+  pointerSensitivity: number;
+  scrollSensitivity: number;
+  naturalScrolling: boolean;
+  showScrollStrip: boolean;
+  hapticFeedback: boolean;
+  confirmPowerActions: boolean;
+  downloadDir: string | null;
+  recordDownloadHistory: boolean;
+  launchAtStartup: boolean;
+  startMinimized: boolean;
+  closeToTray: boolean;
+  discoverable: boolean;
+  allowRemoteInput: boolean;
+  allowRemotePower: boolean;
+  deviceName: string | null;
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  pointerSensitivity: 1.4,
+  scrollSensitivity: 0.65,
+  naturalScrolling: false,
+  showScrollStrip: true,
+  hapticFeedback: true,
+  confirmPowerActions: true,
+  downloadDir: null,
+  recordDownloadHistory: true,
+  launchAtStartup: true,
+  startMinimized: false,
+  closeToTray: true,
+  discoverable: true,
+  allowRemoteInput: true,
+  allowRemotePower: true,
+  deviceName: null,
+};
+
+export interface RuntimeInfo {
+  platform: string;
+  isDesktop: boolean;
+  appVersion: string;
+  defaultDownloadDir: string;
+  defaultDeviceName: string;
+  fingerprint: string;
+}

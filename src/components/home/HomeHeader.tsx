@@ -1,4 +1,4 @@
-import { AlertCircle, History, RefreshCw } from "lucide-react";
+import { AlertCircle, History, RefreshCw, Settings } from "lucide-react";
 import { formatShortFingerprint } from "../../api/types";
 
 interface HomeHeaderProps {
@@ -8,6 +8,7 @@ interface HomeHeaderProps {
   fingerprint?: string | null;
   onRescan: () => void;
   onOpenHistory: () => void;
+  onOpenSettings: () => void;
 }
 
 export function HomeHeader({
@@ -17,6 +18,7 @@ export function HomeHeader({
   fingerprint,
   onRescan,
   onOpenHistory,
+  onOpenSettings,
 }: HomeHeaderProps) {
   let label: string;
   let pillClasses: string;
@@ -52,6 +54,15 @@ export function HomeHeader({
             onClick={onOpenHistory}
           >
             <History size={20} />
+          </button>
+          <button
+            type="button"
+            className="inline-flex h-[46px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] bg-surface-high text-text-primary transition duration-150 hover:bg-[#2b2b31] active:scale-[0.97]"
+            title="Settings"
+            aria-label="Settings"
+            onClick={onOpenSettings}
+          >
+            <Settings size={20} />
           </button>
           <button
             type="button"

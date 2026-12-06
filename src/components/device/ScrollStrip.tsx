@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
 import { ChevronsUpDown } from "lucide-react";
+import { DEFAULT_SETTINGS } from "../../api/types";
+import { useSettings } from "../../context/SettingsContext";
 
-const SCROLL_SENSITIVITY = 1.0;
+const BASE_SCROLL_SENSITIVITY = 1.0;
 const AXIS_LOCK_THRESHOLD = 4;
 
 interface ScrollStripProps {
@@ -9,6 +11,13 @@ interface ScrollStripProps {
 }
 
 export function ScrollStrip({ onScroll }: ScrollStripProps) {
+  const { settings } = useSettings();
+  const scrollSensitivity =
+    BASE_SCROLL_SENSITIVITY *
+    (settings.scrollSensitivity / DEFAULT_SETTINGS.scrollSensitivity);
+  const naturalScrollingRef = useRef(settings.naturalScrolling);
+  naturalScrollingRef.current = settings.naturalScrolling;
+
   const pointerIdRef = useRef<number | null>(null);
   const lastXRef = useRef(0);
   const lastYRef = useRef(0);
@@ -21,18 +30,19 @@ export function ScrollStrip({ onScroll }: ScrollStripProps) {
 
   const flushScroll = () => {
     rafRef.current = null;
+    const scrollDir = naturalScrollingRef.current ? -1 : 1;
     if (lockedAxisRef.current === "y" || lockedAxisRef.current === null) {
       const amount = Math.trunc(remYRef.current);
       if (amount !== 0) {
         remYRef.current -= amount;
-        onScroll(-amount, 1);
+        onScroll(-amount * scrollDir, 1);
       }
     }
     if (lockedAxisRef.current === "x") {
       const amount = Math.trunc(remXRef.current);
       if (amount !== 0) {
         remXRef.current -= amount;
-        onScroll(amount, 0);
+        onScroll(amount * scrollDir, 0);
       }
     }
   };
@@ -97,9 +107,9 @@ export function ScrollStrip({ onScroll }: ScrollStripProps) {
         }
 
         if (lockedAxisRef.current === "x") {
-          remXRef.current += dx * SCROLL_SENSITIVITY;
+          remXRef.current += dx * scrollSensitivity;
         } else {
-          remYRef.current += dy * SCROLL_SENSITIVITY;
+          remYRef.current += dy * scrollSensitivity;
         }
 
         if (rafRef.current === null) {

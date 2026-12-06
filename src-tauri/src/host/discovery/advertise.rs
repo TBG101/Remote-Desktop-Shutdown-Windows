@@ -1,11 +1,20 @@
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 
 pub const SERVICE_TYPE: &str = "_rdesk._udp.local.";
 pub const COMMAND_PORT: u16 = 8888;
 
-static DAEMON: OnceLock<ServiceDaemon> = OnceLock::new();
+struct ActiveAdvertisement {
+    daemon: ServiceDaemon,
+    fullname: String,
+}
+
+static ADVERTISER: OnceLock<Mutex<Option<ActiveAdvertisement>>> = OnceLock::new();
+
+fn advertiser_lock() -> &'static Mutex<Option<ActiveAdvertisement>> {
+    ADVERTISER.get_or_init(|| Mutex::new(None))
+}
 
 fn current_device_type() -> &'static str {
     if cfg!(target_os = "android") {
@@ -61,11 +70,18 @@ pub(crate) fn sanitize_mdns_host_label(name: &str) -> String {
     }
 }
 
-pub fn advertise(
+pub fn start_or_update(
     hostname: &str,
     quic_port: u16,
     fingerprint: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    let mut guard = advertiser_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    if let Some(prev) = guard.take() {
+        let _ = prev.daemon.unregister(&prev.fullname);
+        let _ = prev.daemon.shutdown();
+    }
+
     let mdns = ServiceDaemon::new()?;
 
     let port_str = quic_port.to_string();
@@ -90,18 +106,37 @@ pub fn advertise(
     )?
     .enable_addr_auto();
 
+    let fullname = info.get_fullname().to_string();
     mdns.register(info)?;
 
-    // Keep alive
-    let _ = DAEMON.set(mdns);
+    *guard = Some(ActiveAdvertisement {
+        daemon: mdns,
+        fullname,
+    });
     Ok(())
+}
+
+#[allow(dead_code)]
+pub fn advertise(
+    hostname: &str,
+    quic_port: u16,
+    fingerprint: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    start_or_update(hostname, quic_port, fingerprint)
+}
+
+pub fn stop() {
+    let mut guard = advertiser_lock().lock().unwrap_or_else(|e| e.into_inner());
+
+    if let Some(prev) = guard.take() {
+        let _ = prev.daemon.unregister(&prev.fullname);
+        let _ = prev.daemon.shutdown();
+    }
 }
 
 #[cfg_attr(not(desktop), allow(dead_code))]
 pub fn shutdown() {
-    if let Some(daemon) = DAEMON.get() {
-        let _ = daemon.shutdown();
-    }
+    stop();
 }
 
 #[cfg(test)]

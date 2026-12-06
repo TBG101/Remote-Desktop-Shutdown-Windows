@@ -38,6 +38,7 @@ import { Touchpad } from "../components/device/Touchpad";
 import type { SwipeDirection } from "../components/device/touchpadGestures";
 import { TransferProgressDialog } from "../components/device/TransferProgressDialog";
 import { UploadOnlyPanel } from "../components/device/UploadOnlyPanel";
+import { useSettings } from "../context/SettingsContext";
 
 const SENTINEL = "\u200B";
 
@@ -47,6 +48,7 @@ interface DeviceScreenProps {
 }
 
 export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
+  const { settings } = useSettings();
   const isMobileHost = host.deviceType === "android" || host.deviceType === "ios";
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [activeModifiers, setActiveModifiers] = useState<Set<KeyModifier>>(
@@ -253,8 +255,22 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
         onBack={onBack}
         onToggleKeyboard={toggleKeyboard}
         onSendFiles={handleSendFiles}
-        onReboot={() => setConfirmKind("reboot")}
-        onShutdown={() => setConfirmKind("shutdown")}
+        onReboot={() => {
+          if (settings.confirmPowerActions) {
+            setConfirmKind("reboot");
+          } else {
+            sendReboot().catch((err) => console.error("Reboot failed:", err));
+          }
+        }}
+        onShutdown={() => {
+          if (settings.confirmPowerActions) {
+            setConfirmKind("shutdown");
+          } else {
+            sendShutdown().catch((err) =>
+              console.error("Shutdown failed:", err)
+            );
+          }
+        }}
       />
 
       {isMobileHost ? (
@@ -322,13 +338,15 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
               }
               onThreeFingerSwipe={handleThreeFingerSwipe}
             />
-            <ScrollStrip
-              onScroll={(amount, axis) =>
-                sendMouseScroll(amount, axis).catch((err) =>
-                  console.error("Scroll failed:", err)
-                )
-              }
-            />
+            {settings.showScrollStrip && (
+              <ScrollStrip
+                onScroll={(amount, axis) =>
+                  sendMouseScroll(amount, axis).catch((err) =>
+                    console.error("Scroll failed:", err)
+                  )
+                }
+              />
+            )}
           </div>
 
           {keyboardOpen ? (

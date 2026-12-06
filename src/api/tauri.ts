@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import type {
+  AppSettings,
   ClickAction,
   DownloadHistoryEntry,
   KeyModifier,
@@ -9,6 +10,7 @@ import type {
   MouseButton,
   RdeskHost,
   RemoteKey,
+  RuntimeInfo,
   TransferProgress,
   VolumeAction,
 } from "./types";
@@ -154,4 +156,34 @@ export function onDownloadHistoryUpdated(
   return listen<DownloadHistoryEntry[]>("download-history-updated", (event) => {
     handler(event.payload);
   });
+}
+
+export function getSettings(): Promise<AppSettings> {
+  return invoke("get_settings");
+}
+
+export function updateSettings(settings: AppSettings): Promise<AppSettings> {
+  return invoke("update_settings", { settings });
+}
+
+export function resetSettings(): Promise<AppSettings> {
+  return invoke("reset_settings");
+}
+
+export function getRuntimeInfo(): Promise<RuntimeInfo> {
+  return invoke("get_runtime_info");
+}
+
+export function onSettingsUpdated(
+  handler: (settings: AppSettings) => void
+): Promise<UnlistenFn> {
+  return listen<AppSettings>("settings-updated", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function pickDirectory(): Promise<string | null> {
+  const selected = await open({ multiple: false, directory: true });
+  if (!selected) return null;
+  return Array.isArray(selected) ? selected[0] ?? null : selected;
 }

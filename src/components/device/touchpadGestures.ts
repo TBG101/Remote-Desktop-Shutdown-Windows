@@ -9,6 +9,20 @@ export type GestureFeedback =
   | "swipe"
   | null;
 
+export interface TouchpadOptions {
+  pointerSensitivity: number;
+  scrollSensitivity: number;
+  naturalScrolling: boolean;
+  hapticFeedback: boolean;
+}
+
+export const DEFAULT_TOUCHPAD_OPTIONS: TouchpadOptions = {
+  pointerSensitivity: 1.4,
+  scrollSensitivity: 0.65,
+  naturalScrolling: false,
+  hapticFeedback: true,
+};
+
 export interface TouchpadGestureCallbacks {
   onMove: (dx: number, dy: number) => void;
   onLeftClick: () => void;
@@ -44,8 +58,6 @@ type GestureMode =
   | "three_swiped"
   | "settling";
 
-const POINTER_SENSITIVITY = 1.4;
-const SCROLL_SENSITIVITY = 0.65;
 const PINCH_PIXELS_PER_STEP = 26;
 
 const TAP_MAX_DISTANCE_PX = 8;
@@ -72,6 +84,7 @@ const THREE_FINGER_SWIPE_THRESHOLD_PX = 42;
  */
 export class TouchpadGestureController {
   private callbacks: TouchpadGestureCallbacks;
+  private options: TouchpadOptions;
   private pointers = new Map<number, PointerState>();
   private mode: GestureMode = "idle";
   private maxPointersInGesture = 0;
@@ -107,12 +120,20 @@ export class TouchpadGestureController {
   private threeStartCentroidX = 0;
   private threeStartCentroidY = 0;
 
-  constructor(callbacks: TouchpadGestureCallbacks) {
+  constructor(
+    callbacks: TouchpadGestureCallbacks,
+    options: Partial<TouchpadOptions> = {}
+  ) {
     this.callbacks = callbacks;
+    this.options = { ...DEFAULT_TOUCHPAD_OPTIONS, ...options };
   }
 
   setCallbacks(callbacks: TouchpadGestureCallbacks): void {
     this.callbacks = callbacks;
+  }
+
+  setOptions(options: Partial<TouchpadOptions>): void {
+    this.options = { ...this.options, ...options };
   }
 
   handlePointerDown(pointerId: number, x: number, y: number): void {
@@ -292,9 +313,9 @@ export class TouchpadGestureController {
       }
 
       if (this.scrollAxis === "x") {
-        this.remScrollX += cdx * SCROLL_SENSITIVITY;
+        this.remScrollX += cdx * this.options.scrollSensitivity;
       } else {
-        this.remScrollY += cdy * SCROLL_SENSITIVITY;
+        this.remScrollY += cdy * this.options.scrollSensitivity;
       }
       this.scheduleRaf();
       return;
@@ -425,10 +446,12 @@ export class TouchpadGestureController {
     this.lastSingleTap = null;
     this.callbacks.onLeftDown();
     this.setContinuousFeedback("dragging");
-    try {
-      navigator.vibrate?.(15);
-    } catch {
-      // Ignore vibration errors in unsupported WebViews.
+    if (this.options.hapticFeedback) {
+      try {
+        navigator.vibrate?.(15);
+      } catch {
+        // Ignore vibration errors in unsupported WebViews.
+      }
     }
   }
 
@@ -485,8 +508,8 @@ export class TouchpadGestureController {
   }
 
   private queueMove(dx: number, dy: number): void {
-    this.remMoveX += dx * POINTER_SENSITIVITY;
-    this.remMoveY += dy * POINTER_SENSITIVITY;
+    this.remMoveX += dx * this.options.pointerSensitivity;
+    this.remMoveY += dy * this.options.pointerSensitivity;
     this.scheduleRaf();
   }
 
@@ -514,18 +537,20 @@ export class TouchpadGestureController {
       this.callbacks.onMove(moveDx, moveDy);
     }
 
+    const scrollDir = this.options.naturalScrolling ? -1 : 1;
+
     if (this.scrollAxis === "y" || this.scrollAxis === null) {
       const scrollY = Math.trunc(this.remScrollY);
       if (scrollY !== 0) {
         this.remScrollY -= scrollY;
-        this.callbacks.onScroll(-scrollY, 1);
+        this.callbacks.onScroll(-scrollY * scrollDir, 1);
       }
     }
     if (this.scrollAxis === "x") {
       const scrollX = Math.trunc(this.remScrollX);
       if (scrollX !== 0) {
         this.remScrollX -= scrollX;
-        this.callbacks.onScroll(scrollX, 0);
+        this.callbacks.onScroll(scrollX * scrollDir, 0);
       }
     }
 
