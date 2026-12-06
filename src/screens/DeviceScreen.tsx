@@ -13,6 +13,7 @@ import {
   sendMouseClick,
   sendMouseMove,
   sendMouseScroll,
+  sendMouseZoom,
   sendReboot,
   sendShutdown,
   sendVolume,
@@ -34,6 +35,7 @@ import { MediaControlBar } from "../components/device/MediaControlBar";
 import { MouseActionsBar } from "../components/device/MouseActionsBar";
 import { ScrollStrip } from "../components/device/ScrollStrip";
 import { Touchpad } from "../components/device/Touchpad";
+import type { SwipeDirection } from "../components/device/touchpadGestures";
 import { TransferProgressDialog } from "../components/device/TransferProgressDialog";
 import { UploadOnlyPanel } from "../components/device/UploadOnlyPanel";
 
@@ -193,6 +195,54 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
     }
   }, [host]);
 
+  const handleThreeFingerSwipe = useCallback(
+    (direction: SwipeDirection) => {
+      if (direction === "up") {
+        if (host.os === "macos") {
+          sendKeyEvent(RemoteKey.Up, { modifiers: [KeyModifier.Ctrl] }).catch(
+            (err) => console.error("Swipe up failed:", err)
+          );
+        } else if (host.os === "linux") {
+          sendKeyEvent(RemoteKey.Meta).catch((err) =>
+            console.error("Swipe up failed:", err)
+          );
+        } else {
+          sendKeyEvent(RemoteKey.Tab, { modifiers: [KeyModifier.Meta] }).catch(
+            (err) => console.error("Swipe up failed:", err)
+          );
+        }
+        return;
+      }
+
+      if (direction === "down") {
+        if (host.os === "macos") {
+          sendKeyEvent(RemoteKey.F11).catch((err) =>
+            console.error("Swipe down failed:", err)
+          );
+        } else {
+          sendKeyEvent(RemoteKey.Char, {
+            char: "d",
+            modifiers: [KeyModifier.Meta],
+          }).catch((err) => console.error("Swipe down failed:", err));
+        }
+        return;
+      }
+
+      const key = direction === "left" ? RemoteKey.Left : RemoteKey.Right;
+      const modifiers =
+        host.os === "macos"
+          ? [KeyModifier.Ctrl]
+          : host.os === "linux"
+            ? [KeyModifier.Ctrl, KeyModifier.Alt]
+            : [KeyModifier.Ctrl, KeyModifier.Meta];
+
+      sendKeyEvent(key, { modifiers }).catch((err) =>
+        console.error("Swipe horizontal failed:", err)
+      );
+    },
+    [host.os]
+  );
+
   return (
     <div className="animate-screen-in absolute inset-0 flex flex-col gap-2.5 bg-bg px-3 pt-[calc(8px+env(safe-area-inset-top,0px))] pb-[calc(12px+env(safe-area-inset-bottom,0px))]">
       <DeviceHeader
@@ -235,11 +285,42 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
                   console.error("Move failed:", err)
                 )
               }
-              onTap={() =>
-                sendMouseClick(MouseButton.Left, ClickAction.Click).catch((err) =>
-                  console.error("Tap click failed:", err)
+              onLeftClick={() =>
+                sendMouseClick(MouseButton.Left, ClickAction.Click).catch(
+                  (err) => console.error("Left click failed:", err)
                 )
               }
+              onRightClick={() =>
+                sendMouseClick(MouseButton.Right, ClickAction.Click).catch(
+                  (err) => console.error("Right click failed:", err)
+                )
+              }
+              onMiddleClick={() =>
+                sendMouseClick(MouseButton.Middle, ClickAction.Click).catch(
+                  (err) => console.error("Middle click failed:", err)
+                )
+              }
+              onLeftDown={() =>
+                sendMouseClick(MouseButton.Left, ClickAction.Press).catch(
+                  (err) => console.error("Left press failed:", err)
+                )
+              }
+              onLeftUp={() =>
+                sendMouseClick(MouseButton.Left, ClickAction.Release).catch(
+                  (err) => console.error("Left release failed:", err)
+                )
+              }
+              onScroll={(amount, axis) =>
+                sendMouseScroll(amount, axis).catch((err) =>
+                  console.error("Scroll failed:", err)
+                )
+              }
+              onZoom={(delta) =>
+                sendMouseZoom(delta).catch((err) =>
+                  console.error("Zoom failed:", err)
+                )
+              }
+              onThreeFingerSwipe={handleThreeFingerSwipe}
             />
             <ScrollStrip
               onScroll={(amount, axis) =>

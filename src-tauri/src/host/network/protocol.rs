@@ -1,6 +1,7 @@
 #[cfg(desktop)]
 use crate::protocol::payload::{
-    self, KeyEvent, KeyText, MediaControl, MouseClick, MouseMove, MouseScroll, VolumeControl,
+    self, KeyEvent, KeyText, MediaControl, MouseClick, MouseMove, MouseScroll, MouseZoom,
+    VolumeControl,
 };
 use std::io;
 
@@ -42,6 +43,10 @@ fn dispatch(cmd: Command, payload: &[u8]) -> io::Result<()> {
         Command::MouseScroll => {
             let p: MouseScroll = payload::decode(payload)?;
             control::mouse::scroll(p);
+        }
+        Command::MouseZoom => {
+            let p: MouseZoom = payload::decode(payload)?;
+            control::mouse::zoom(p);
         }
         Command::Volume => {
             let p: VolumeControl = payload::decode(payload)?;

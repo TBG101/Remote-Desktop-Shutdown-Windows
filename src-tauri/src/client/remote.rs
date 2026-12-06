@@ -9,7 +9,7 @@ use crate::identity::IdentityState;
 use crate::protocol::command::Command;
 use crate::protocol::payload::{
     self, ClickAction, KeyEvent, KeyModifier, KeyText, MediaAction, MediaControl, MouseButton,
-    MouseClick, MouseMove, MouseScroll, RemoteKey, VolumeAction, VolumeControl,
+    MouseClick, MouseMove, MouseScroll, MouseZoom, RemoteKey, VolumeAction, VolumeControl,
 };
 use crate::tls::{connect_quic, ALPN_CONTROL};
 
@@ -134,6 +134,15 @@ pub async fn send_mouse_scroll(
     state: State<'_, RemoteState>,
 ) -> Result<(), String> {
     let bytes = RemoteState::encode(Command::MouseScroll, &MouseScroll { amount, axis })?;
+    state.send_datagram(bytes).await
+}
+
+#[tauri::command]
+pub async fn send_mouse_zoom(
+    delta: i32,
+    state: State<'_, RemoteState>,
+) -> Result<(), String> {
+    let bytes = RemoteState::encode(Command::MouseZoom, &MouseZoom { delta })?;
     state.send_datagram(bytes).await
 }
 
