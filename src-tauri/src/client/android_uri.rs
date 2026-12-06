@@ -170,7 +170,12 @@ fn query_display_name(
 
         if idx >= 0 {
             result = env
-                .call_method(&cursor, "getString", "(I)Ljava/lang/String;", &[JValue::Int(idx)])
+                .call_method(
+                    &cursor,
+                    "getString",
+                    "(I)Ljava/lang/String;",
+                    &[JValue::Int(idx)],
+                )
                 .ok()
                 .and_then(|v| v.l().ok())
                 .and_then(|obj| jstring_to_option(env, obj));

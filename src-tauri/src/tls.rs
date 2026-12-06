@@ -75,12 +75,10 @@ impl PinnedServerCertVerifier {
         expected_fingerprint: Option<&str>,
     ) -> Result<Self, String> {
         let root_store = build_dummy_root_store(own_cert)?;
-        let inner = WebPkiServerVerifier::builder_with_provider(
-            Arc::new(root_store),
-            ring_provider(),
-        )
-        .build()
-        .map_err(|e| format!("Failed to build server verifier: {e}"))?;
+        let inner =
+            WebPkiServerVerifier::builder_with_provider(Arc::new(root_store), ring_provider())
+                .build()
+                .map_err(|e| format!("Failed to build server verifier: {e}"))?;
 
         let expected = expected_fingerprint
             .map(str::trim)
@@ -112,7 +110,9 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         if end_entity.as_ref().is_empty() {
-            return Err(rejected("Server presented an empty certificate".to_string()));
+            return Err(rejected(
+                "Server presented an empty certificate".to_string(),
+            ));
         }
 
         let actual = fingerprint_from_cert_der(end_entity.as_ref());
@@ -158,12 +158,10 @@ struct PeerClientCertVerifier {
 impl PeerClientCertVerifier {
     fn try_new(own_cert: CertificateDer<'static>) -> Result<Self, String> {
         let root_store = build_dummy_root_store(own_cert)?;
-        let inner = WebPkiClientVerifier::builder_with_provider(
-            Arc::new(root_store),
-            ring_provider(),
-        )
-        .build()
-        .map_err(|e| format!("Failed to build client verifier: {e}"))?;
+        let inner =
+            WebPkiClientVerifier::builder_with_provider(Arc::new(root_store), ring_provider())
+                .build()
+                .map_err(|e| format!("Failed to build client verifier: {e}"))?;
 
         Ok(Self { inner })
     }
@@ -195,7 +193,9 @@ impl ClientCertVerifier for PeerClientCertVerifier {
         _now: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
         if end_entity.as_ref().is_empty() {
-            return Err(rejected("Client presented an empty certificate".to_string()));
+            return Err(rejected(
+                "Client presented an empty certificate".to_string(),
+            ));
         }
         Ok(ClientCertVerified::assertion())
     }
@@ -340,8 +340,11 @@ mod tests {
 
     fn spawn_test_server(
         server_identity: &DeviceIdentity,
-    ) -> (u16, quinn::Endpoint, tokio::sync::oneshot::Receiver<(Option<Vec<u8>>, Option<String>)>)
-    {
+    ) -> (
+        u16,
+        quinn::Endpoint,
+        tokio::sync::oneshot::Receiver<(Option<Vec<u8>>, Option<String>)>,
+    ) {
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
         socket.set_nonblocking(true).unwrap();
         let port = socket.local_addr().unwrap().port();
@@ -418,7 +421,10 @@ mod tests {
         )
         .await;
 
-        assert!(result.is_err(), "expected handshake to reject wrong fingerprint");
+        assert!(
+            result.is_err(),
+            "expected handshake to reject wrong fingerprint"
+        );
         server_ep.close(0u32.into(), b"done");
     }
 }

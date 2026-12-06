@@ -13,7 +13,11 @@ fn non_empty_trimmed(raw: &[u8]) -> Option<String> {
 
 #[cfg(target_os = "android")]
 pub fn get_hostname() -> Result<String, std::io::Error> {
-    for prop in ["ro.product.marketname", "ro.product.model", "ro.product.device"] {
+    for prop in [
+        "ro.product.marketname",
+        "ro.product.model",
+        "ro.product.device",
+    ] {
         if let Ok(output) = Command::new("getprop").arg(prop).output() {
             if let Some(name) = non_empty_trimmed(&output.stdout) {
                 return Ok(name);
@@ -35,7 +39,9 @@ pub fn get_hostname() -> Result<String, std::io::Error> {
 #[cfg(all(desktop, not(target_os = "android")))]
 pub fn get_hostname() -> Result<String, std::io::Error> {
     match Command::new("hostname").output() {
-        Ok(output) => Ok(non_empty_trimmed(&output.stdout).unwrap_or_else(|| "Desktop".to_string())),
+        Ok(output) => {
+            Ok(non_empty_trimmed(&output.stdout).unwrap_or_else(|| "Desktop".to_string()))
+        }
         Err(_) => Ok("Desktop".to_string()),
     }
 }

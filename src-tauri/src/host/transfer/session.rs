@@ -208,15 +208,13 @@ impl SessionStore {
 
 pub fn sanitize_filename(raw: &str) -> String {
     // Take only the last path component regardless of `/` or `\` separators.
-    let base = raw
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("")
-        .trim();
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or("").trim();
 
     let cleaned: String = base
         .chars()
-        .filter(|c| !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control())
+        .filter(|c| {
+            !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') && !c.is_control()
+        })
         .collect();
 
     let trimmed = cleaned.trim_matches('.').trim();
@@ -227,11 +225,7 @@ pub fn sanitize_filename(raw: &str) -> String {
     }
 }
 
-pub fn unique_destination(
-    dir: &Path,
-    file_name: &str,
-    reserved: &HashSet<PathBuf>,
-) -> PathBuf {
+pub fn unique_destination(dir: &Path, file_name: &str, reserved: &HashSet<PathBuf>) -> PathBuf {
     let candidate = dir.join(file_name);
     if !candidate.exists() && !reserved.contains(&candidate) {
         return candidate;
@@ -267,7 +261,10 @@ mod tests {
 
     #[test]
     fn sanitizes_traversal_and_invalid_chars() {
-        assert_eq!(sanitize_filename("../../evil\\path/file:name?.txt"), "filename.txt");
+        assert_eq!(
+            sanitize_filename("../../evil\\path/file:name?.txt"),
+            "filename.txt"
+        );
         assert_eq!(sanitize_filename(".."), "unnamed_file");
         assert_eq!(sanitize_filename("   "), "unnamed_file");
         assert_eq!(sanitize_filename("photo.png"), "photo.png");
@@ -294,11 +291,15 @@ mod tests {
         let token = res.files.get("f1").unwrap();
 
         assert_eq!(
-            store.validate_and_get_file(&res.session_id, "f1", "wrong-token").unwrap_err(),
+            store
+                .validate_and_get_file(&res.session_id, "f1", "wrong-token")
+                .unwrap_err(),
             TransferError::InvalidToken
         );
 
-        let validated = store.validate_and_get_file(&res.session_id, "f1", token).unwrap();
+        let validated = store
+            .validate_and_get_file(&res.session_id, "f1", token)
+            .unwrap();
         assert_eq!(validated.size, 5);
         assert_eq!(validated.safe_name, "hello.txt");
         assert_eq!(validated.file_type.as_deref(), Some("text/plain"));
@@ -312,7 +313,9 @@ mod tests {
         assert!(store.cancel_session(&res.session_id));
         assert!(!validated.temp_path.exists());
         assert_eq!(
-            store.validate_and_get_file(&res.session_id, "f1", token).unwrap_err(),
+            store
+                .validate_and_get_file(&res.session_id, "f1", token)
+                .unwrap_err(),
             TransferError::SessionCanceled
         );
 

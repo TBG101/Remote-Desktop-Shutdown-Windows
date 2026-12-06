@@ -1,6 +1,23 @@
-/target
+# Dependencies
 /node_modules
+
+# Build outputs
 /dist
+/target
 /src-tauri/target
 /src-tauri/gen
 .vite
+
+# Environment & local files
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS & Editor files
+.DS_Store
+Thumbs.db

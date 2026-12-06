@@ -132,7 +132,10 @@ fn apply_extension_if_missing(name: String, ext: Option<&str>) -> String {
     if Path::new(&name).extension().is_some() {
         return name;
     }
-    let Some(ext) = ext.map(|e| e.trim().trim_start_matches('.')).filter(|e| !e.is_empty()) else {
+    let Some(ext) = ext
+        .map(|e| e.trim().trim_start_matches('.'))
+        .filter(|e| !e.is_empty())
+    else {
         return name;
     };
     format!("{name}.{ext}")
@@ -201,8 +204,8 @@ pub async fn send_files(
     open_opts.read(true);
 
     for (idx, raw_path) in paths.into_iter().enumerate() {
-        let file_path = FilePath::from_str(&raw_path)
-            .map_err(|e| format!("Invalid path '{raw_path}': {e}"))?;
+        let file_path =
+            FilePath::from_str(&raw_path).map_err(|e| format!("Invalid path '{raw_path}': {e}"))?;
         let std_file = app
             .fs()
             .open(file_path, open_opts.clone())
@@ -593,7 +596,10 @@ pub async fn cancel_transfer(state: State<'_, TransferState>) -> Result<(), Stri
     let session = state.active_session.lock().await.clone();
 
     if let Some(mut s) = session {
-        let uri = format!("https://rdesk/api/transfer/cancel?sessionId={}", s.session_id);
+        let uri = format!(
+            "https://rdesk/api/transfer/cancel?sessionId={}",
+            s.session_id
+        );
         if let Ok(req) = Request::builder().method(Method::POST).uri(uri).body(()) {
             if let Ok(mut stream) = s.send_request.send_request(req).await {
                 let _ = stream.finish().await;
@@ -679,7 +685,9 @@ mod tests {
     #[test]
     fn extracts_and_decodes_raw_paths() {
         assert_eq!(
-            file_name_from_raw_path("content://com.android.providers.media.documents/document/document%3A1000019524"),
+            file_name_from_raw_path(
+                "content://com.android.providers.media.documents/document/document%3A1000019524"
+            ),
             "1000019524"
         );
         assert_eq!(

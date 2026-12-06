@@ -68,8 +68,7 @@ fn validate_identity(identity: &DeviceIdentity) -> bool {
 }
 
 fn persist_identity(app_data_dir: &Path, identity: &DeviceIdentity) -> Result<(), String> {
-    fs::create_dir_all(app_data_dir)
-        .map_err(|e| format!("Failed to create app data dir: {e}"))?;
+    fs::create_dir_all(app_data_dir).map_err(|e| format!("Failed to create app data dir: {e}"))?;
 
     let temp_path = app_data_dir.join(IDENTITY_TEMP_FILE_NAME);
     let final_path = app_data_dir.join(IDENTITY_FILE_NAME);
