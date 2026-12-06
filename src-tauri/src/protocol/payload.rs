@@ -344,8 +344,8 @@ pub fn decode<T: DeserializeOwned>(payload: &[u8]) -> io::Result<T> {
 
 /// Encodes a command ID and MessagePack-named map payload into a UDP packet.
 pub fn encode_packet<T: Serialize>(cmd: Command, payload: &T) -> io::Result<Vec<u8>> {
-    let encoded =
-        rmp_serde::to_vec_named(payload).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let encoded = rmp_serde::to_vec_named(payload)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let mut packet = Vec::with_capacity(1 + encoded.len());
     packet.push(cmd as u8);
     packet.extend_from_slice(&encoded);
@@ -376,7 +376,10 @@ mod tests {
         assert_eq!(bytes[0], Command::MouseClick as u8);
         assert_eq!(decode::<MouseClick>(&bytes[1..]).unwrap(), click);
 
-        let scroll = MouseScroll { amount: -3, axis: 1 };
+        let scroll = MouseScroll {
+            amount: -3,
+            axis: 1,
+        };
         let bytes = encode_packet(Command::MouseScroll, &scroll).unwrap();
         assert_eq!(bytes[0], Command::MouseScroll as u8);
         assert_eq!(decode::<MouseScroll>(&bytes[1..]).unwrap(), scroll);

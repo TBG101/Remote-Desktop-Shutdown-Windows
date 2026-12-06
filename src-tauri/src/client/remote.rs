@@ -138,10 +138,7 @@ pub async fn send_mouse_scroll(
 }
 
 #[tauri::command]
-pub async fn send_mouse_zoom(
-    delta: i32,
-    state: State<'_, RemoteState>,
-) -> Result<(), String> {
+pub async fn send_mouse_zoom(delta: i32, state: State<'_, RemoteState>) -> Result<(), String> {
     let bytes = RemoteState::encode(Command::MouseZoom, &MouseZoom { delta })?;
     state.send_datagram(bytes).await
 }
@@ -156,8 +153,7 @@ pub async fn send_volume(action: u8, state: State<'_, RemoteState>) -> Result<()
 
 #[tauri::command]
 pub async fn send_media(action: u8, state: State<'_, RemoteState>) -> Result<(), String> {
-    let action =
-        MediaAction::try_from(action).map_err(|a| format!("Unknown media action: {a}"))?;
+    let action = MediaAction::try_from(action).map_err(|a| format!("Unknown media action: {a}"))?;
     let bytes = RemoteState::encode(Command::Media, &MediaControl { action })?;
     state.send_reliable(bytes).await
 }
@@ -269,7 +265,8 @@ mod tests {
             });
         }
 
-        let move_pkt = RemoteState::encode(Command::MouseMove, &MouseMove { dx: 12, dy: -7 }).unwrap();
+        let move_pkt =
+            RemoteState::encode(Command::MouseMove, &MouseMove { dx: 12, dy: -7 }).unwrap();
         remote_state.send_datagram(move_pkt.clone()).await.unwrap();
         assert_eq!(dg_rx.await.unwrap(), move_pkt);
 

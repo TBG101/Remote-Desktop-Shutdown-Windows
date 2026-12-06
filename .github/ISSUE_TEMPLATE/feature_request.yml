@@ -1,0 +1,33 @@
+name: Feature Request
+description: Suggest an improvement or new feature for Remote Control
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Motivation
+      description: Is your feature request related to a problem? Please describe it.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the feature or behavior you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any alternative solutions or workarounds you have considered?
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target Platform
+      options:
+        - All platforms
+        - Windows (Desktop)
+        - Android
+        - macOS / Linux

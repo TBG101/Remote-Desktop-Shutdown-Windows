@@ -47,8 +47,15 @@ fn sorted_hosts(map: &HashMap<String, RdeskHost>) -> Vec<RdeskHost> {
     list
 }
 
-fn parse_device_info(device_type_raw: Option<&str>, os_raw: Option<&str>) -> (DeviceType, DeviceOs) {
-    let os = match os_raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
+fn parse_device_info(
+    device_type_raw: Option<&str>,
+    os_raw: Option<&str>,
+) -> (DeviceType, DeviceOs) {
+    let os = match os_raw
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("windows") => DeviceOs::Windows,
         Some("linux") => DeviceOs::Linux,
         Some("macos") => DeviceOs::Macos,
@@ -175,7 +182,9 @@ pub fn start_discovery(
                         false
                     }
                 }
-                ServiceEvent::ServiceRemoved(_, fullname) => guard.hosts.remove(&fullname).is_some(),
+                ServiceEvent::ServiceRemoved(_, fullname) => {
+                    guard.hosts.remove(&fullname).is_some()
+                }
                 _ => false,
             };
 

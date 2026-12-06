@@ -212,6 +212,9 @@ mod tests {
 
         let list = store.list();
         assert_eq!(list.len(), MAX_HISTORY_ENTRIES);
-        assert_eq!(list[0].file_name, format!("file-{}.bin", MAX_HISTORY_ENTRIES + 14));
+        assert_eq!(
+            list[0].file_name,
+            format!("file-{}.bin", MAX_HISTORY_ENTRIES + 14)
+        );
     }
 }

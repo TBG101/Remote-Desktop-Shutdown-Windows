@@ -1,75 +1,96 @@
-# Remote Desktop Shutdown (Windows)
+# Remote Control
 
-Welcome to the **Remote Desktop Shutdown (Windows)** repository! This is a Rust-based companion application that enables **remote shutdown of your PC or execution of Windows Command Prompt (CMD) commands** when requested by an Android app over the local network.
+[![CI](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-> ⚠️ Note: This repository is the Windows-side software of the system. The corresponding Android application is hosted in a [separate repository](https://github.com/TBG101/Remote-Desktop-Shutdown).
+A fast, lightweight, **all-in-one cross-platform** local-network remote control and file transfer application built with **Tauri v2**, **React**, **TypeScript**, and **Rust**.
+
+Every device runs the **same unified app**—no separate mobile or desktop companion app required. Install it on your Windows/desktop PC and Android device to discover peers over LAN, control your desktop with a multi-touch trackpad, keyboard, media, and power actions, and send files between any devices over **HTTP/3 (QUIC)** with **mutual TLS (mTLS)**.
 
 ## Features
-1. **PC Shutdown:** Accepts shutdown commands from the Android app.
-1. **CMD Command Execution:** Runs commands sent from the Android app directly in the Windows Command Prompt.
-2. **Local Network Communication:** Operates over the local network for fast interaction.
-3. **Lightweight and Efficient:** Built with Rust for high performance and minimal resource usage.
 
-## Prerequisites
-1. **Android App:** Install the companion Android application from the [Android Repository](https://github.com/TBG101/Remote-Desktop-Shutdown).
-   * This Android app serves as the control interface to send commands to your PC.
-2. **Rust Environment (Optional):** If you want to build the application from source, ensure Rust is installed on your system.
-   * Install Rust
-3. Your PC and Android device must be on the same local network.
+- **Automatic LAN Discovery (mDNS):** Discovers nearby desktop and mobile devices automatically on the local network with unique cryptographic device fingerprints.
+- **HTTP/3 (QUIC) + mTLS Transport:** Low-latency, encrypted peer-to-peer communication using `quinn`, `h3`, and `rustls`.
+- **Multi-Touch Trackpad & Input:** Cursor movement, left/right click, scrolling, pinch-to-zoom, multi-touch gestures, and text/keyboard input.
+- **Media & System Controls:** Volume up/down/mute, media playback controls, and remote **Shutdown** / **Reboot** commands.
+- **Encrypted File Transfer & History:** Send files between desktop and mobile devices with live progress tracking, cancellation support, and persistent download history.
+- **Desktop System Tray & Autostart:** Runs quietly in the system tray on desktop and supports automatic startup.
+- **Adaptive UI:** Automatically tailors controls based on the target device type (e.g., upload-only mode when targeting mobile devices).
 
-## Installation
-### Prebuilt Release
-1. Download the latest [release](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/releases) from the Releases page.
-2. Extract the downloaded archive and run the executable:
-    ```bash
-    RemoteDesktopShutdown.exe
-    ```
+## Tech Stack
+
+- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Vite, Lucide Icons
+- **Backend / Native:** Tauri v2, Rust (`quinn`, `h3`, `rustls`, `rcgen`, `mdns-sd`, `enigo`, `tokio`)
+- **Targets:** Windows (Desktop) & Android (via Tauri Mobile)
+
+## Getting Started
+
+### Prebuilt Releases
+
+Download the latest installer or binary from the [Releases](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/releases) page.
+
 ### Building from Source
-1. Clone this repository:
-    ```bash
-    git clone https://github.com/TBG101/Remote-Desktop-Shutdown-Windows
-    cd remote-desktop-shutdown-windows
-    Build the project:
-    ```
-2. Build the project
-   ```bash
-    cargo build --release
-   ```
-3. The executable will be available in the ``target/release`` directory.
 
-## Usage
-1. **Run the Windows App:**
-   * Start the application by double-clicking the executable or running it from the terminal.
-   * By default, it listens on a specific port 8888 for requests.
-   * The program will always auto-start
-2. **Perform Actions:**
-   * Send shutdown or CMD commands from the Android app to control your PC remotely.
+#### Prerequisites
 
-## Built With
-   * **Rust** - Programming language for building a secure and high-performance application.
+- [Node.js](https://nodejs.org/) (v20+) and `npm`
+- [Rust](https://rustup.rs/) (stable toolchain)
+- [Tauri v2 System Prerequisites](https://v2.tauri.app/start/prerequisites/)
+- *(Optional, for Android)* Android SDK, NDK, and Java 17+
 
+#### Run in Development
+
+```bash
+git clone https://github.com/TBG101/Remote-Desktop-Shutdown-Windows.git
+cd Remote-Desktop-Shutdown-Windows
+npm install
+
+# Desktop
+npm run tauri dev
+
+# Android (requires Android SDK/NDK configured)
+npm run tauri android dev
+```
+
+#### Build for Production
+
+```bash
+# Desktop
+npm run tauri build
+
+# Android (requires Android SDK/NDK configured)
+npm run tauri android build
+```
+
+## Project Structure
+
+```text
+├── src/                  # React + TypeScript frontend
+│   ├── api/              # Tauri IPC bindings & shared types
+│   ├── components/       # UI components (touchpad, device cards, dialogs)
+│   └── screens/          # Home, Device control, and Download History screens
+├── src-tauri/            # Rust backend & Tauri configuration
+│   └── src/
+│       ├── client/       # mDNS discovery, QUIC remote & file transfer clients
+│       ├── host/         # QUIC/HTTP3 server, input simulation, power & transfer host
+│       ├── protocol/     # Shared command & payload definitions
+│       ├── identity.rs   # Device identity & fingerprint generation
+│       └── tls.rs        # Self-signed mTLS certificate setup
+└── .github/              # Issue/PR templates, Dependabot, and CI workflows
+```
 
 ## Contributing
-Contributions are welcome!
-If you find bugs or have feature suggestions, feel free to open an issue or submit a pull request.
 
-## Fork the repo.
-1. **Create a feature branch:** ```git checkout -b feature/your-feature```.
-2. **Commit your changes:** ```git commit -m "Add your feature"```.
-3. **Push to the branch:** ```git push origin feature/your-feature```.
-4. Open a pull request.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF_CONDUCT.md) before submitting an issue or pull request.
+
+## Security
+
+If you discover a security vulnerability, please report it privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
-This project is licensed under the MIT License.
 
-## Links
-* [Android App Repository](https://github.com/TBG101/Remote-Desktop-Shutdown)
-  
+This project is licensed under the **MIT License** — see the [LICENSE](LICENSE) file for details.
+
 ## Contact
-For any questions or feedback, reach out at **ziedhrz@gmail.com**
 
-
-
-
-
-
+Questions or feedback? Reach out at **ziedhrz@gmail.com** or open a GitHub issue.

@@ -28,13 +28,11 @@ struct PeerInfo {
 
 fn extract_peer_info(conn: &quinn::Connection) -> PeerInfo {
     let address = conn.remote_address().ip().to_string();
-    let fingerprint = conn
-        .peer_identity()
-        .and_then(|id| {
-            id.downcast_ref::<Vec<rustls_pki_types::CertificateDer<'static>>>()
-                .and_then(|certs| certs.first())
-                .map(|cert| crate::identity::fingerprint_from_cert_der(cert.as_ref()))
-        });
+    let fingerprint = conn.peer_identity().and_then(|id| {
+        id.downcast_ref::<Vec<rustls_pki_types::CertificateDer<'static>>>()
+            .and_then(|certs| certs.first())
+            .map(|cert| crate::identity::fingerprint_from_cert_der(cert.as_ref()))
+    });
     PeerInfo {
         address,
         fingerprint,
@@ -74,7 +72,16 @@ pub async fn handle_h3_connection(
                             return;
                         }
                     };
-                    handle_request(req, stream, &store, &dest_dir, &history, app_handle.as_ref(), &peer).await;
+                    handle_request(
+                        req,
+                        stream,
+                        &store,
+                        &dest_dir,
+                        &history,
+                        app_handle.as_ref(),
+                        &peer,
+                    )
+                    .await;
                 });
             }
             Ok(None) => break,
@@ -93,7 +100,11 @@ async fn send_text_response(stream: &mut H3Stream, status: StatusCode, body: &st
     if stream.send_response(response).await.is_err() {
         return;
     }
-    if !body.is_empty() && stream.send_data(Bytes::copy_from_slice(body.as_bytes())).await.is_err()
+    if !body.is_empty()
+        && stream
+            .send_data(Bytes::copy_from_slice(body.as_bytes()))
+            .await
+            .is_err()
     {
         return;
     }
@@ -127,7 +138,12 @@ async fn handle_request(
     peer: &PeerInfo,
 ) {
     if req.method() != Method::POST {
-        send_text_response(&mut stream, StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed").await;
+        send_text_response(
+            &mut stream,
+            StatusCode::METHOD_NOT_ALLOWED,
+            "Method Not Allowed",
+        )
+        .await;
         return;
     }
 
@@ -162,12 +178,8 @@ async fn handle_prepare_upload(stream: &mut H3Stream, store: &SessionStore, dest
                 while chunk.has_remaining() {
                     let bytes = chunk.chunk();
                     if body.len() + bytes.len() > MAX_PREPARE_BODY_BYTES {
-                        send_text_response(
-                            stream,
-                            StatusCode::BAD_REQUEST,
-                            "Invalid request body",
-                        )
-                        .await;
+                        send_text_response(stream, StatusCode::BAD_REQUEST, "Invalid request body")
+                            .await;
                         return;
                     }
                     body.extend_from_slice(bytes);
@@ -343,12 +355,7 @@ async fn handle_upload(
         Ok(Ok(path)) => path,
         _ => {
             let _ = tokio::fs::remove_file(&temp_path).await;
-            send_text_response(
-                stream,
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "Finalize failed",
-            )
-            .await;
+            send_text_response(stream, StatusCode::INTERNAL_SERVER_ERROR, "Finalize failed").await;
             return;
         }
     };
@@ -386,9 +393,7 @@ fn finalize_upload(
     #[cfg(target_os = "android")]
     {
         match crate::host::transfer::android_store::publish_to_public_downloads(
-            temp_path,
-            safe_name,
-            file_type,
+            temp_path, safe_name, file_type,
         ) {
             Ok(()) => {
                 let _ = fs::remove_file(temp_path);
