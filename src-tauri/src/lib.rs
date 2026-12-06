@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 mod client;
 mod host;
 mod identity;
 mod protocol;
+mod settings;
 mod tls;
 
 use client::discovery::{get_hosts, start_discovery, stop_discovery, DiscoveryState};
@@ -18,8 +19,83 @@ use client::remote::{
 use client::transfer::{cancel_transfer, send_files, TransferState};
 use host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
 use identity::{generate_identity, get_device_fingerprint, load_or_create_identity, IdentityState};
+use settings::{AppSettings, RuntimeInfo, SettingsStore};
 
 struct HistoryState(Arc<DownloadHistoryStore>);
+
+struct SettingsState {
+    store: Arc<SettingsStore>,
+    default_download_dir: PathBuf,
+}
+
+#[tauri::command]
+fn get_settings(state: State<'_, SettingsState>) -> AppSettings {
+    state.store.get()
+}
+
+fn apply_side_effects(app: &AppHandle, prev: &AppSettings, saved: &AppSettings, fingerprint: &str) {
+    #[cfg(desktop)]
+    {
+        if prev.launch_at_startup != saved.launch_at_startup {
+            use tauri_plugin_autostart::ManagerExt;
+            let res = if saved.launch_at_startup {
+                app.autolaunch().enable()
+            } else {
+                app.autolaunch().disable()
+            };
+            if let Err(err) = res {
+                eprintln!("Failed to update autostart setting: {err}");
+            }
+        }
+    }
+
+    if prev.discoverable != saved.discoverable || prev.device_name != saved.device_name {
+        host::sync_advertisement(saved, fingerprint);
+    }
+
+    let _ = app.emit("settings-updated", saved);
+}
+
+#[tauri::command]
+fn update_settings(
+    settings: AppSettings,
+    app: AppHandle,
+    state: State<'_, SettingsState>,
+    identity: State<'_, IdentityState>,
+) -> Result<AppSettings, String> {
+    let prev = state.store.get();
+    let saved = state.store.update(settings)?;
+    apply_side_effects(&app, &prev, &saved, identity.fingerprint());
+    Ok(saved)
+}
+
+#[tauri::command]
+fn reset_settings(
+    app: AppHandle,
+    state: State<'_, SettingsState>,
+    identity: State<'_, IdentityState>,
+) -> Result<AppSettings, String> {
+    let prev = state.store.get();
+    let saved = state.store.reset()?;
+    apply_side_effects(&app, &prev, &saved, identity.fingerprint());
+    Ok(saved)
+}
+
+#[tauri::command]
+fn get_runtime_info(
+    app: AppHandle,
+    state: State<'_, SettingsState>,
+    identity: State<'_, IdentityState>,
+) -> RuntimeInfo {
+    RuntimeInfo {
+        platform: std::env::consts::OS.to_string(),
+        is_desktop: cfg!(desktop),
+        app_version: app.package_info().version.to_string(),
+        default_download_dir: state.default_download_dir.to_string_lossy().into_owned(),
+        default_device_name: host::default_device_name(),
+        fingerprint: identity.fingerprint().to_string(),
+    }
+}
 
 #[tauri::command]
 fn get_download_history(state: State<'_, HistoryState>) -> Vec<DownloadHistoryEntry> {
@@ -88,13 +164,36 @@ fn open_download_location(path: String) -> Result<(), String> {
 }
 
 #[cfg(desktop)]
-fn setup_desktop(app: &tauri::App) -> tauri::Result<()> {
+fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
     use tauri_plugin_autostart::ManagerExt;
 
-    if let Err(err) = app.autolaunch().enable() {
-        eprintln!("Failed to enable autostart: {err}");
+    let initial = settings.get();
+    let autostart_result = if initial.launch_at_startup {
+        app.autolaunch().enable()
+    } else {
+        app.autolaunch().disable()
+    };
+    if let Err(err) = autostart_result {
+        eprintln!("Failed to sync autostart: {err}");
+    }
+
+    if let Some(window) = app.get_webview_window("main") {
+        if initial.start_minimized {
+            let _ = window.hide();
+        }
+
+        let window_settings = Arc::clone(settings);
+        let window_handle = window.clone();
+        window.on_window_event(move |event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window_settings.get().close_to_tray {
+                    api.prevent_close();
+                    let _ = window_handle.hide();
+                }
+            }
+        });
     }
 
     let show_item = MenuItemBuilder::with_id("show", "Show").build(app)?;
@@ -193,19 +292,30 @@ pub fn run() {
             app.manage(HistoryState(Arc::clone(&history_store)));
 
             let transfer_dir = resolve_transfer_dir(app);
+            let settings_store = Arc::new(SettingsStore::load_or_create(&app_data_dir));
+            app.manage(SettingsState {
+                store: Arc::clone(&settings_store),
+                default_download_dir: transfer_dir.clone(),
+            });
+
             host::start_host_daemon(
                 transfer_dir,
                 host_identity,
                 history_store,
+                Arc::clone(&settings_store),
                 app.handle().clone(),
             );
 
             #[cfg(desktop)]
-            setup_desktop(app)?;
+            setup_desktop(app, &settings_store)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_device_fingerprint,
+            get_settings,
+            update_settings,
+            reset_settings,
+            get_runtime_info,
             start_discovery,
             stop_discovery,
             get_hosts,

@@ -1,33 +1,43 @@
 import { useState } from "react";
 import type { RdeskHost } from "./api/types";
+import { SettingsProvider } from "./context/SettingsContext";
 import { DeviceScreen } from "./screens/DeviceScreen";
 import { DownloadHistoryScreen } from "./screens/DownloadHistoryScreen";
 import { HomeScreen } from "./screens/HomeScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+
+type OverlayScreen = "history" | "settings" | null;
 
 export function App() {
   const [selectedHost, setSelectedHost] = useState<RdeskHost | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
+  const [activeOverlay, setActiveOverlay] = useState<OverlayScreen>(null);
 
   return (
-    <div className="relative h-full w-full bg-bg">
-      <HomeScreen
-        isVisible={!selectedHost && !showHistory}
-        onSelectHost={(host) => {
-          setShowHistory(false);
-          setSelectedHost(host);
-        }}
-        onOpenHistory={() => setShowHistory(true)}
-      />
-      {showHistory && !selectedHost && (
-        <DownloadHistoryScreen onBack={() => setShowHistory(false)} />
-      )}
-      {selectedHost && (
-        <DeviceScreen
-          key={`${selectedHost.name}-${selectedHost.address}`}
-          host={selectedHost}
-          onBack={() => setSelectedHost(null)}
+    <SettingsProvider>
+      <div className="relative h-full w-full bg-bg">
+        <HomeScreen
+          isVisible={!selectedHost && activeOverlay === null}
+          onSelectHost={(host) => {
+            setActiveOverlay(null);
+            setSelectedHost(host);
+          }}
+          onOpenHistory={() => setActiveOverlay("history")}
+          onOpenSettings={() => setActiveOverlay("settings")}
         />
-      )}
-    </div>
+        {activeOverlay === "history" && !selectedHost && (
+          <DownloadHistoryScreen onBack={() => setActiveOverlay(null)} />
+        )}
+        {activeOverlay === "settings" && !selectedHost && (
+          <SettingsScreen onBack={() => setActiveOverlay(null)} />
+        )}
+        {selectedHost && (
+          <DeviceScreen
+            key={`${selectedHost.name}-${selectedHost.address}`}
+            host={selectedHost}
+            onBack={() => setSelectedHost(null)}
+          />
+        )}
+      </div>
+    </SettingsProvider>
   );
 }

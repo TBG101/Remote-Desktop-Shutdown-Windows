@@ -14,6 +14,7 @@ use crate::host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore}
 use crate::host::transfer::session::{
     PrepareUploadRequest, SessionStore, TransferError, ValidatedUpload,
 };
+use crate::settings::SettingsStore;
 
 const MAX_PREPARE_BODY_BYTES: usize = 1024 * 1024; // 1 MB
 const STREAM_CHUNK_SIZE: usize = 64 * 1024; // 64 KB
@@ -24,6 +25,15 @@ type H3Stream = RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>;
 struct PeerInfo {
     address: String,
     fingerprint: Option<String>,
+}
+
+#[derive(Clone)]
+struct TransferContext {
+    store: Arc<SessionStore>,
+    default_dest_dir: PathBuf,
+    history: Arc<DownloadHistoryStore>,
+    settings: Arc<SettingsStore>,
+    app_handle: Option<AppHandle>,
 }
 
 fn extract_peer_info(conn: &quinn::Connection) -> PeerInfo {
@@ -42,11 +52,19 @@ fn extract_peer_info(conn: &quinn::Connection) -> PeerInfo {
 pub async fn handle_h3_connection(
     conn: quinn::Connection,
     store: Arc<SessionStore>,
-    dest_dir: PathBuf,
+    default_dest_dir: PathBuf,
     history: Arc<DownloadHistoryStore>,
+    settings: Arc<SettingsStore>,
     app_handle: Option<AppHandle>,
 ) {
     let peer = extract_peer_info(&conn);
+    let ctx = TransferContext {
+        store,
+        default_dest_dir,
+        history,
+        settings,
+        app_handle,
+    };
     let mut h3_conn: h3::server::Connection<h3_quinn::Connection, Bytes> =
         match h3::server::Connection::new(h3_quinn::Connection::new(conn)).await {
             Ok(c) => c,
@@ -59,10 +77,7 @@ pub async fn handle_h3_connection(
     loop {
         match h3_conn.accept().await {
             Ok(Some(resolver)) => {
-                let store = Arc::clone(&store);
-                let dest_dir = dest_dir.clone();
-                let history = Arc::clone(&history);
-                let app_handle = app_handle.clone();
+                let ctx = ctx.clone();
                 let peer = peer.clone();
                 tokio::spawn(async move {
                     let (req, stream) = match resolver.resolve_request().await {
@@ -72,16 +87,7 @@ pub async fn handle_h3_connection(
                             return;
                         }
                     };
-                    handle_request(
-                        req,
-                        stream,
-                        &store,
-                        &dest_dir,
-                        &history,
-                        app_handle.as_ref(),
-                        &peer,
-                    )
-                    .await;
+                    handle_request(req, stream, &ctx, &peer).await;
                 });
             }
             Ok(None) => break,
@@ -131,10 +137,7 @@ async fn send_json_response(stream: &mut H3Stream, status: StatusCode, json: Str
 async fn handle_request(
     req: Request<()>,
     mut stream: H3Stream,
-    store: &SessionStore,
-    dest_dir: &PathBuf,
-    history: &DownloadHistoryStore,
-    app_handle: Option<&AppHandle>,
+    ctx: &TransferContext,
     peer: &PeerInfo,
 ) {
     if req.method() != Method::POST {
@@ -152,15 +155,15 @@ async fn handle_request(
 
     match path {
         "/api/transfer/prepare-upload" => {
-            handle_prepare_upload(&mut stream, store, dest_dir).await;
+            handle_prepare_upload(&mut stream, ctx).await;
         }
         "/api/transfer/upload" => {
             let params = parse_query(query_str);
-            handle_upload(&mut stream, store, &params, history, app_handle, peer).await;
+            handle_upload(&mut stream, ctx, &params, peer).await;
         }
         "/api/transfer/cancel" => {
             let params = parse_query(query_str);
-            handle_cancel(&mut stream, store, &params).await;
+            handle_cancel(&mut stream, &ctx.store, &params).await;
         }
         _ => {
             send_text_response(&mut stream, StatusCode::NOT_FOUND, "Not Found").await;
@@ -168,8 +171,9 @@ async fn handle_request(
     }
 }
 
-async fn handle_prepare_upload(stream: &mut H3Stream, store: &SessionStore, dest_dir: &PathBuf) {
-    let _ = tokio::fs::create_dir_all(dest_dir).await;
+async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext) {
+    let dest_dir = ctx.settings.resolve_download_dir(&ctx.default_dest_dir);
+    let _ = tokio::fs::create_dir_all(&dest_dir).await;
 
     let mut body = Vec::new();
     loop {
@@ -208,7 +212,7 @@ async fn handle_prepare_upload(stream: &mut H3Stream, store: &SessionStore, dest
         return;
     }
 
-    let response_payload = store.create_session(dest_dir, parsed);
+    let response_payload = ctx.store.create_session(&dest_dir, parsed);
     let json = match serde_json::to_string(&response_payload) {
         Ok(j) => j,
         Err(_) => {
@@ -227,10 +231,8 @@ async fn handle_prepare_upload(stream: &mut H3Stream, store: &SessionStore, dest
 
 async fn handle_upload(
     stream: &mut H3Stream,
-    store: &SessionStore,
+    ctx: &TransferContext,
     params: &HashMap<String, String>,
-    history: &DownloadHistoryStore,
-    app_handle: Option<&AppHandle>,
     peer: &PeerInfo,
 ) {
     let (Some(session_id), Some(file_id), Some(token)) = (
@@ -249,7 +251,7 @@ async fn handle_upload(
         safe_name,
         file_type,
         size: _expected_size,
-    } = match store.validate_and_get_file(session_id, file_id, token) {
+    } = match ctx.store.validate_and_get_file(session_id, file_id, token) {
         Ok(v) => v,
         Err(TransferError::SessionNotFound | TransferError::FileNotFound) => {
             send_text_response(stream, StatusCode::NOT_FOUND, "Not Found").await;
@@ -360,24 +362,26 @@ async fn handle_upload(
         }
     };
 
-    store.mark_completed(session_id, file_id);
+    ctx.store.mark_completed(session_id, file_id);
 
-    let entry = DownloadHistoryEntry::new(
-        safe_name,
-        bytes_received,
-        file_type,
-        saved_path.map(|p| p.to_string_lossy().into_owned()),
-        peer.address.clone(),
-        peer.fingerprint.clone(),
-    );
-    match history.record(entry) {
-        Ok(entries) => {
-            if let Some(app) = app_handle {
-                let _ = app.emit("download-history-updated", &entries);
+    if ctx.settings.get().record_download_history {
+        let entry = DownloadHistoryEntry::new(
+            safe_name,
+            bytes_received,
+            file_type,
+            saved_path.map(|p| p.to_string_lossy().into_owned()),
+            peer.address.clone(),
+            peer.fingerprint.clone(),
+        );
+        match ctx.history.record(entry) {
+            Ok(entries) => {
+                if let Some(app) = ctx.app_handle.as_ref() {
+                    let _ = app.emit("download-history-updated", &entries);
+                }
             }
-        }
-        Err(err) => {
-            eprintln!("Failed to record download history: {err}");
+            Err(err) => {
+                eprintln!("Failed to record download history: {err}");
+            }
         }
     }
 
@@ -476,6 +480,8 @@ mod tests {
 
     #[tokio::test]
     async fn h3_prepare_and_upload_roundtrip_over_mtls_quic() {
+        use crate::settings::AppSettings;
+
         let server_id = generate_identity().unwrap();
         let client_id = generate_identity().unwrap();
         let dest_dir = std::env::temp_dir().join(format!("rdesk_h3_test_{}", Uuid::new_v4()));
@@ -495,13 +501,23 @@ mod tests {
 
         let store = Arc::new(SessionStore::new());
         let history = Arc::new(DownloadHistoryStore::in_memory());
+        let settings = Arc::new(SettingsStore::in_memory_with(AppSettings::default()));
         let accept_ep = server_ep.clone();
         let accept_dest = dest_dir.clone();
         let accept_history = Arc::clone(&history);
+        let accept_settings = Arc::clone(&settings);
         tokio::spawn(async move {
             if let Some(incoming) = accept_ep.accept().await {
                 if let Ok(conn) = incoming.await {
-                    handle_h3_connection(conn, store, accept_dest, accept_history, None).await;
+                    handle_h3_connection(
+                        conn,
+                        store,
+                        accept_dest,
+                        accept_history,
+                        accept_settings,
+                        None,
+                    )
+                    .await;
                 }
             }
         });
@@ -597,5 +613,144 @@ mod tests {
         client_ep.wait_idle().await;
         server_ep.close(0u32.into(), b"done");
         let _ = fs::remove_dir_all(&dest_dir);
+    }
+
+    #[tokio::test]
+    async fn h3_respects_custom_download_dir_and_history_toggle() {
+        use crate::settings::AppSettings;
+
+        let server_id = generate_identity().unwrap();
+        let client_id = generate_identity().unwrap();
+        let default_dir = std::env::temp_dir().join(format!("rdesk_h3_default_{}", Uuid::new_v4()));
+        let custom_dir = std::env::temp_dir().join(format!("rdesk_h3_custom_{}", Uuid::new_v4()));
+        fs::create_dir_all(&default_dir).unwrap();
+
+        let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let server_config = build_server_config(&server_id).unwrap();
+        let server_ep = quinn::Endpoint::new(
+            quinn::EndpointConfig::default(),
+            Some(server_config),
+            socket,
+            Arc::new(quinn::TokioRuntime),
+        )
+        .unwrap();
+
+        let store = Arc::new(SessionStore::new());
+        let history = Arc::new(DownloadHistoryStore::in_memory());
+        let settings = Arc::new(SettingsStore::in_memory_with(AppSettings {
+            download_dir: Some(custom_dir.to_string_lossy().into_owned()),
+            record_download_history: false,
+            ..AppSettings::default()
+        }));
+
+        let accept_ep = server_ep.clone();
+        let accept_default = default_dir.clone();
+        let accept_history = Arc::clone(&history);
+        let accept_settings = Arc::clone(&settings);
+        tokio::spawn(async move {
+            if let Some(incoming) = accept_ep.accept().await {
+                if let Ok(conn) = incoming.await {
+                    handle_h3_connection(
+                        conn,
+                        store,
+                        accept_default,
+                        accept_history,
+                        accept_settings,
+                        None,
+                    )
+                    .await;
+                }
+            }
+        });
+
+        let (client_ep, client_conn) = connect_quic(
+            IpAddr::from([127, 0, 0, 1]),
+            port,
+            &client_id,
+            Some(&server_id.fingerprint),
+            ALPN_H3,
+        )
+        .await
+        .unwrap();
+
+        let (mut driver, mut send_request) =
+            h3::client::new(h3_quinn::Connection::new(client_conn.clone()))
+                .await
+                .unwrap();
+        tokio::spawn(async move {
+            let _ = std::future::poll_fn(|cx| driver.poll_close(cx)).await;
+        });
+
+        let payload_bytes = b"custom folder payload";
+        let mut files = HashMap::new();
+        files.insert(
+            "f0".to_string(),
+            TestPrepareEntry {
+                id: "f0".to_string(),
+                file_name: "note.txt".to_string(),
+                size: payload_bytes.len() as u64,
+            },
+        );
+        let prepare_body = serde_json::to_vec(&TestPrepareRequest { files }).unwrap();
+
+        let prepare_req = Request::builder()
+            .method(Method::POST)
+            .uri("https://rdesk/api/transfer/prepare-upload")
+            .header("content-type", "application/json")
+            .body(())
+            .unwrap();
+        let mut stream = send_request.send_request(prepare_req).await.unwrap();
+        stream.send_data(Bytes::from(prepare_body)).await.unwrap();
+        stream.finish().await.unwrap();
+
+        let resp = stream.recv_response().await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+        let mut resp_bytes = Vec::new();
+        while let Some(mut chunk) = stream.recv_data().await.unwrap() {
+            while chunk.has_remaining() {
+                let b = chunk.chunk();
+                resp_bytes.extend_from_slice(b);
+                let l = b.len();
+                chunk.advance(l);
+            }
+        }
+        let prepared: TestPrepareResponse = serde_json::from_slice(&resp_bytes).unwrap();
+        let token = prepared.files.get("f0").unwrap();
+
+        let upload_uri = format!(
+            "https://rdesk/api/transfer/upload?sessionId={}&fileId=f0&token={}",
+            prepared.session_id, token
+        );
+        let upload_req = Request::builder()
+            .method(Method::POST)
+            .uri(upload_uri)
+            .header("content-type", "application/octet-stream")
+            .header("content-length", payload_bytes.len())
+            .body(())
+            .unwrap();
+        let mut upload_stream = send_request.send_request(upload_req).await.unwrap();
+        upload_stream
+            .send_data(Bytes::from_static(payload_bytes))
+            .await
+            .unwrap();
+        upload_stream.finish().await.unwrap();
+
+        let upload_resp = upload_stream.recv_response().await.unwrap();
+        assert_eq!(upload_resp.status(), StatusCode::OK);
+
+        assert!(!default_dir.join("note.txt").exists());
+        assert_eq!(
+            fs::read(custom_dir.join("note.txt")).unwrap(),
+            payload_bytes
+        );
+        assert!(history.list().is_empty());
+
+        client_conn.close(0u32.into(), b"done");
+        client_ep.wait_idle().await;
+        server_ep.close(0u32.into(), b"done");
+        let _ = fs::remove_dir_all(&default_dir);
+        let _ = fs::remove_dir_all(&custom_dir);
     }
 }

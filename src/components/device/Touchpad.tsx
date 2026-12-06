@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Hand } from "lucide-react";
+import { useSettings } from "../../context/SettingsContext";
 import {
   TouchpadGestureController,
   type GestureFeedback,
@@ -45,6 +46,7 @@ export function Touchpad({
   onZoom,
   onThreeFingerSwipe,
 }: TouchpadProps) {
+  const { settings } = useSettings();
   const [feedback, setFeedback] = useState<GestureFeedback>(null);
   const transientTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -93,20 +95,42 @@ export function Touchpad({
 
   const controllerRef = useRef<TouchpadGestureController | null>(null);
   if (controllerRef.current === null) {
-    controllerRef.current = new TouchpadGestureController({
-      onMove: (dx, dy) => callbacksRef.current.onMove(dx, dy),
-      onLeftClick: () => callbacksRef.current.onLeftClick(),
-      onRightClick: () => callbacksRef.current.onRightClick(),
-      onMiddleClick: () => callbacksRef.current.onMiddleClick(),
-      onLeftDown: () => callbacksRef.current.onLeftDown(),
-      onLeftUp: () => callbacksRef.current.onLeftUp(),
-      onScroll: (amount, axis) => callbacksRef.current.onScroll(amount, axis),
-      onZoom: (delta) => callbacksRef.current.onZoom(delta),
-      onThreeFingerSwipe: (dir) =>
-        callbacksRef.current.onThreeFingerSwipe(dir),
-      onFeedback: (fb) => callbacksRef.current.onFeedback?.(fb),
-    });
+    controllerRef.current = new TouchpadGestureController(
+      {
+        onMove: (dx, dy) => callbacksRef.current.onMove(dx, dy),
+        onLeftClick: () => callbacksRef.current.onLeftClick(),
+        onRightClick: () => callbacksRef.current.onRightClick(),
+        onMiddleClick: () => callbacksRef.current.onMiddleClick(),
+        onLeftDown: () => callbacksRef.current.onLeftDown(),
+        onLeftUp: () => callbacksRef.current.onLeftUp(),
+        onScroll: (amount, axis) => callbacksRef.current.onScroll(amount, axis),
+        onZoom: (delta) => callbacksRef.current.onZoom(delta),
+        onThreeFingerSwipe: (dir) =>
+          callbacksRef.current.onThreeFingerSwipe(dir),
+        onFeedback: (fb) => callbacksRef.current.onFeedback?.(fb),
+      },
+      {
+        pointerSensitivity: settings.pointerSensitivity,
+        scrollSensitivity: settings.scrollSensitivity,
+        naturalScrolling: settings.naturalScrolling,
+        hapticFeedback: settings.hapticFeedback,
+      }
+    );
   }
+
+  useEffect(() => {
+    controllerRef.current?.setOptions({
+      pointerSensitivity: settings.pointerSensitivity,
+      scrollSensitivity: settings.scrollSensitivity,
+      naturalScrolling: settings.naturalScrolling,
+      hapticFeedback: settings.hapticFeedback,
+    });
+  }, [
+    settings.pointerSensitivity,
+    settings.scrollSensitivity,
+    settings.naturalScrolling,
+    settings.hapticFeedback,
+  ]);
 
   useEffect(() => {
     const controller = controllerRef.current;
