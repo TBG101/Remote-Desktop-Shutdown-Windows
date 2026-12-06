@@ -11,6 +11,7 @@ pub enum Command {
     Reboot = 0x08,
     KeyText = 0x09,
     KeyEvent = 0x0A,
+    MouseZoom = 0x0B,
 }
 
 impl TryFrom<u8> for Command {
@@ -28,6 +29,7 @@ impl TryFrom<u8> for Command {
             0x08 => Ok(Command::Reboot),
             0x09 => Ok(Command::KeyText),
             0x0A => Ok(Command::KeyEvent),
+            0x0B => Ok(Command::MouseZoom),
             other => Err(other),
         }
     }
@@ -46,6 +48,11 @@ mod tests {
     fn parses_keyboard_commands() {
         assert_eq!(Command::try_from(0x09), Ok(Command::KeyText));
         assert_eq!(Command::try_from(0x0A), Ok(Command::KeyEvent));
+    }
+
+    #[test]
+    fn parses_mouse_zoom_command() {
+        assert_eq!(Command::try_from(0x0B), Ok(Command::MouseZoom));
     }
 
     #[test]

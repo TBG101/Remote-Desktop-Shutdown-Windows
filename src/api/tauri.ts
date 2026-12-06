@@ -68,6 +68,10 @@ export function sendMouseScroll(amount: number, axis: number): Promise<void> {
   return invoke("send_mouse_scroll", { amount, axis });
 }
 
+export function sendMouseZoom(delta: number): Promise<void> {
+  return invoke("send_mouse_zoom", { delta });
+}
+
 export function sendVolume(action: VolumeAction): Promise<void> {
   return invoke("send_volume", { action });
 }

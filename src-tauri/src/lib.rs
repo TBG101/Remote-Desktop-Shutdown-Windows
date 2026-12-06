@@ -12,7 +12,8 @@ mod tls;
 use client::discovery::{get_hosts, start_discovery, stop_discovery, DiscoveryState};
 use client::remote::{
     connect_host, disconnect_host, send_key_event, send_key_text, send_media, send_mouse_click,
-    send_mouse_move, send_mouse_scroll, send_reboot, send_shutdown, send_volume, RemoteState,
+    send_mouse_move, send_mouse_scroll, send_mouse_zoom, send_reboot, send_shutdown, send_volume,
+    RemoteState,
 };
 use client::transfer::{cancel_transfer, send_files, TransferState};
 use host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
@@ -213,6 +214,7 @@ pub fn run() {
             send_mouse_move,
             send_mouse_click,
             send_mouse_scroll,
+            send_mouse_zoom,
             send_volume,
             send_media,
             send_key_text,

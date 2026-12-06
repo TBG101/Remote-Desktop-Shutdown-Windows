@@ -100,6 +100,11 @@ pub struct MouseScroll {
     pub axis: i32, // 1 means vertical, 0 means horizontal
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MouseZoom {
+    pub delta: i32, // > 0 zoom in, < 0 zoom out
+}
+
 // ==========================================
 // VOLUME ACTION DEFINITIONS & CONVERSIONS
 // ==========================================
@@ -375,6 +380,12 @@ mod tests {
         let bytes = encode_packet(Command::MouseScroll, &scroll).unwrap();
         assert_eq!(bytes[0], Command::MouseScroll as u8);
         assert_eq!(decode::<MouseScroll>(&bytes[1..]).unwrap(), scroll);
+
+        for zoom in [MouseZoom { delta: 2 }, MouseZoom { delta: -3 }] {
+            let bytes = encode_packet(Command::MouseZoom, &zoom).unwrap();
+            assert_eq!(bytes[0], Command::MouseZoom as u8);
+            assert_eq!(decode::<MouseZoom>(&bytes[1..]).unwrap(), zoom);
+        }
     }
 
     #[test]
