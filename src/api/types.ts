@@ -165,6 +165,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export interface RuntimeInfo {
   platform: string;
   isDesktop: boolean;
+  isDev: boolean;
   appVersion: string;
   defaultDownloadDir: string;
   defaultDeviceName: string;

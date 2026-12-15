@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -21,6 +21,12 @@ use host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
 use identity::{generate_identity, get_device_fingerprint, load_or_create_identity, IdentityState};
 use settings::{AppSettings, RuntimeInfo, SettingsStore};
 
+static DEV_BUILD: OnceLock<bool> = OnceLock::new();
+
+pub(crate) fn is_dev_build() -> bool {
+    *DEV_BUILD.get_or_init(|| cfg!(debug_assertions))
+}
+
 struct HistoryState(Arc<DownloadHistoryStore>);
 
 struct SettingsState {
@@ -36,7 +42,7 @@ fn get_settings(state: State<'_, SettingsState>) -> AppSettings {
 fn apply_side_effects(app: &AppHandle, prev: &AppSettings, saved: &AppSettings, fingerprint: &str) {
     #[cfg(desktop)]
     {
-        if prev.launch_at_startup != saved.launch_at_startup {
+        if !is_dev_build() && prev.launch_at_startup != saved.launch_at_startup {
             use tauri_plugin_autostart::ManagerExt;
             let res = if saved.launch_at_startup {
                 app.autolaunch().enable()
@@ -90,6 +96,7 @@ fn get_runtime_info(
     RuntimeInfo {
         platform: std::env::consts::OS.to_string(),
         is_desktop: cfg!(desktop),
+        is_dev: is_dev_build(),
         app_version: app.package_info().version.to_string(),
         default_download_dir: state.default_download_dir.to_string_lossy().into_owned(),
         default_device_name: host::default_device_name(),
@@ -170,17 +177,19 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
     use tauri_plugin_autostart::ManagerExt;
 
     let initial = settings.get();
-    let autostart_result = if initial.launch_at_startup {
-        app.autolaunch().enable()
-    } else {
-        app.autolaunch().disable()
-    };
-    if let Err(err) = autostart_result {
-        eprintln!("Failed to sync autostart: {err}");
+    if !is_dev_build() {
+        let autostart_result = if initial.launch_at_startup {
+            app.autolaunch().enable()
+        } else {
+            app.autolaunch().disable()
+        };
+        if let Err(err) = autostart_result {
+            eprintln!("Failed to sync autostart: {err}");
+        }
     }
 
     if let Some(window) = app.get_webview_window("main") {
-        if initial.start_minimized {
+        if !is_dev_build() && initial.start_minimized {
             let _ = window.hide();
         }
 
@@ -202,9 +211,15 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
         .items(&[&show_item, &quit_item])
         .build()?;
 
+    let tray_tooltip = if is_dev_build() {
+        "Remote Control (Dev)"
+    } else {
+        "Remote Control"
+    };
+
     let mut tray_builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("Remote Control")
+        .tooltip(tray_tooltip)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => {
                 if let Some(window) = app.get_webview_window("main") {
@@ -242,12 +257,18 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
 }
 
 fn resolve_transfer_dir(app: &tauri::App) -> PathBuf {
+    let folder_name = if is_dev_build() {
+        "RemoteControl-Dev"
+    } else {
+        "RemoteControl"
+    };
+
     app.path()
         .download_dir()
         .or_else(|_| app.path().app_data_dir())
         .or_else(|_| app.path().app_cache_dir())
         .unwrap_or_else(|_| std::env::temp_dir())
-        .join("RemoteControl")
+        .join(folder_name)
 }
 
 fn resolve_app_data_dir(app: &tauri::App) -> PathBuf {
@@ -277,6 +298,9 @@ pub fn run() {
         .manage(RemoteState::new())
         .manage(TransferState::new())
         .setup(|app| {
+            let _ = DEV_BUILD.set(
+                cfg!(debug_assertions) || app.config().identifier.ends_with(".dev"),
+            );
             let app_data_dir = resolve_app_data_dir(app);
             let device_identity = match load_or_create_identity(&app_data_dir) {
                 Ok(identity) => identity,

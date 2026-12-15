@@ -274,8 +274,13 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
               <SettingsSection title="System & Startup">
                 <SettingsToggleRow
                   title="Launch at startup"
-                  description="Start Remote Control automatically when you sign in"
-                  checked={settings.launchAtStartup}
+                  description={
+                    runtimeInfo?.isDev
+                      ? "Disabled in development builds"
+                      : "Start Remote Control automatically when you sign in"
+                  }
+                  checked={runtimeInfo?.isDev ? false : settings.launchAtStartup}
+                  disabled={Boolean(runtimeInfo?.isDev)}
                   onChange={(launchAtStartup) =>
                     void patchSettings({ launchAtStartup })
                   }
@@ -403,7 +408,7 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
 
             <SettingsSection title="About & Reset">
               <SettingsActionRow
-                title="Remote Control"
+                title={runtimeInfo?.isDev ? "Remote Control (Dev)" : "Remote Control"}
                 subtitle={`Version ${runtimeInfo?.appVersion ?? "0.1.0"} · ${
                   runtimeInfo?.platform ?? "unknown"
                 } · HTTP/3 (QUIC) + mTLS`}

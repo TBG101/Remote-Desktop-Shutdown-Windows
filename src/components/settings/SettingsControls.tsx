@@ -23,15 +23,21 @@ export function SettingsToggleRow({
   title,
   description,
   checked,
+  disabled = false,
   onChange,
 }: {
   title: string;
   description?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (next: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+    <div
+      className={`flex items-center justify-between gap-3 px-4 py-3.5 ${
+        disabled ? "opacity-60" : ""
+      }`}
+    >
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-text-primary">{title}</div>
         {description && (
@@ -43,8 +49,13 @@ export function SettingsToggleRow({
         role="switch"
         aria-checked={checked}
         aria-label={title}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border transition-colors duration-150 ${
+        disabled={disabled}
+        onClick={() => {
+          if (!disabled) onChange(!checked);
+        }}
+        className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors duration-150 ${
+          disabled ? "cursor-not-allowed" : "cursor-pointer"
+        } ${
           checked
             ? "border-primary bg-primary"
             : "border-border bg-surface-high"
