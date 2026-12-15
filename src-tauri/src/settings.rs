@@ -105,6 +105,7 @@ impl AppSettings {
 pub struct RuntimeInfo {
     pub platform: String,
     pub is_desktop: bool,
+    pub is_dev: bool,
     pub app_version: String,
     pub default_download_dir: String,
     pub default_device_name: String,

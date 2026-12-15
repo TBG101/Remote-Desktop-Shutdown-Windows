@@ -19,11 +19,17 @@ pub mod transfer;
 static HOST_QUIC_PORT: OnceLock<u16> = OnceLock::new();
 
 pub fn default_device_name() -> String {
-    commands::hostname::get_hostname()
+    let base = commands::hostname::get_hostname()
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Remote Control".to_string())
+        .unwrap_or_else(|| "Remote Control".to_string());
+
+    if crate::is_dev_build() {
+        format!("{base} (Dev)")
+    } else {
+        base
+    }
 }
 
 pub fn effective_device_name(settings: &AppSettings) -> String {
