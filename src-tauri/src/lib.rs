@@ -298,9 +298,8 @@ pub fn run() {
         .manage(RemoteState::new())
         .manage(TransferState::new())
         .setup(|app| {
-            let _ = DEV_BUILD.set(
-                cfg!(debug_assertions) || app.config().identifier.ends_with(".dev"),
-            );
+            let _ =
+                DEV_BUILD.set(cfg!(debug_assertions) || app.config().identifier.ends_with(".dev"));
             let app_data_dir = resolve_app_data_dir(app);
             let device_identity = match load_or_create_identity(&app_data_dir) {
                 Ok(identity) => identity,
