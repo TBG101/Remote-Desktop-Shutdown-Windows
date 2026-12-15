@@ -246,7 +246,8 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
   );
 
   return (
-    <div className="animate-screen-in absolute inset-0 flex flex-col gap-2.5 bg-bg px-3 pt-[calc(8px+env(safe-area-inset-top,0px))] pb-[calc(12px+env(safe-area-inset-bottom,0px))]">
+    <div className="animate-screen-in absolute inset-0 flex flex-col bg-bg px-3 pt-[calc(8px+env(safe-area-inset-top,0px))] pb-[calc(12px+env(safe-area-inset-bottom,0px))]">
+      <div className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col gap-2.5">
       <DeviceHeader
         address={host.address}
         keyboardOpen={keyboardOpen}
@@ -445,6 +446,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
         }}
         onClose={() => setTransferProgress(null)}
       />
+      </div>
     </div>
   );
 }

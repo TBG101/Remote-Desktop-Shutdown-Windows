@@ -266,10 +266,19 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        builder = builder.plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ));
+        use tauri_plugin_window_state::StateFlags;
+
+        builder = builder
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    // Visibility on startup is managed by the `start_minimized` setting.
+                    .with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE))
+                    .build(),
+            );
     }
 
     builder
