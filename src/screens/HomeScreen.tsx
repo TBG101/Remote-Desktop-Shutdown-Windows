@@ -74,33 +74,35 @@ export function HomeScreen({
         isVisible ? "flex" : "hidden"
       }`}
     >
-      <HomeHeader
-        count={hosts.length}
-        hasError={hasError}
-        isRescanning={isRescanning}
-        fingerprint={ownFingerprint}
-        onRescan={handleRescan}
-        onOpenHistory={onOpenHistory}
-        onOpenSettings={onOpenSettings}
-      />
-      <main className="flex flex-1 flex-col">
-        {hasError ? (
-          <DiscoveryError onRetry={handleRescan} />
-        ) : hosts.length === 0 ? (
-          <SearchingState />
-        ) : (
-          <div className="flex flex-col gap-3 px-4 pt-2 pb-6">
-            {hosts.map((host, index) => (
-              <DeviceCard
-                key={`${host.name}-${host.address}`}
-                host={host}
-                index={index}
-                onSelect={onSelectHost}
-              />
-            ))}
-          </div>
-        )}
-      </main>
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
+        <HomeHeader
+          count={hosts.length}
+          hasError={hasError}
+          isRescanning={isRescanning}
+          fingerprint={ownFingerprint}
+          onRescan={handleRescan}
+          onOpenHistory={onOpenHistory}
+          onOpenSettings={onOpenSettings}
+        />
+        <main className="flex flex-1 flex-col">
+          {hasError ? (
+            <DiscoveryError onRetry={handleRescan} />
+          ) : hosts.length === 0 ? (
+            <SearchingState />
+          ) : (
+            <div className="grid grid-cols-1 gap-3 px-4 pt-2 pb-6 sm:grid-cols-2">
+              {hosts.map((host, index) => (
+                <DeviceCard
+                  key={`${host.name}-${host.address}`}
+                  host={host}
+                  index={index}
+                  onSelect={onSelectHost}
+                />
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

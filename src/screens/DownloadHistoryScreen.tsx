@@ -102,6 +102,7 @@ export function DownloadHistoryScreen({ onBack }: DownloadHistoryScreenProps) {
 
   return (
     <div className="animate-screen-in absolute inset-0 z-10 flex flex-col overflow-x-hidden overflow-y-auto bg-bg pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
+      <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col">
       <header className="flex items-center gap-3 px-4 pt-4 pb-3">
         <button
           type="button"
@@ -234,6 +235,7 @@ export function DownloadHistoryScreen({ onBack }: DownloadHistoryScreenProps) {
         onCancel={() => setConfirmClearOpen(false)}
         onConfirm={handleClearConfirm}
       />
+      </div>
     </div>
   );
 }
