@@ -465,7 +465,7 @@ export function SettingsScreen({
             <SettingsSection title="About & Reset">
               <SettingsActionRow
                 title={runtimeInfo?.isDev ? "TwinLink (Dev)" : "TwinLink"}
-                subtitle={`Version ${runtimeInfo?.appVersion ?? "0.1.0"} · ${
+                subtitle={`Version ${runtimeInfo?.appVersion ?? "2.0.0"} · ${
                   runtimeInfo?.platform ?? "unknown"
                 } · HTTP/3 (QUIC) + mTLS`}
               />
