@@ -1,4 +1,4 @@
-package com.rdesk.remotecontrol
+package com.twinlink.app
 
 import android.content.ContentValues
 import android.content.Context
@@ -16,7 +16,7 @@ import java.io.FileOutputStream
 
 object AndroidHostBridge {
     private const val TAG = "AndroidHostBridge"
-    private const val SUBFOLDER = "RemoteControl"
+    private const val SUBFOLDER = "TwinLink"
 
     @JvmStatic
     fun saveToPublicDownloads(

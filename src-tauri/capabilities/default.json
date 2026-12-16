@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for Remote Control",
+  "description": "Default capabilities for TwinLink",
   "windows": ["main"],
   "permissions": [
     "core:default",

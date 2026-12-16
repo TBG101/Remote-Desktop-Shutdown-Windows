@@ -229,9 +229,9 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
         .build()?;
 
     let tray_tooltip = if is_dev_build() {
-        "Remote Control (Dev)"
+        "TwinLink (Dev)"
     } else {
-        "Remote Control"
+        "TwinLink"
     };
 
     let mut tray_builder = TrayIconBuilder::new()
@@ -275,9 +275,9 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
 
 fn resolve_transfer_dir(app: &tauri::App) -> PathBuf {
     let folder_name = if is_dev_build() {
-        "RemoteControl-Dev"
+        "TwinLink-Dev"
     } else {
-        "RemoteControl"
+        "TwinLink"
     };
 
     app.path()
@@ -292,7 +292,7 @@ fn resolve_app_data_dir(app: &tauri::App) -> PathBuf {
     app.path()
         .app_data_dir()
         .or_else(|_| app.path().app_cache_dir())
-        .unwrap_or_else(|_| std::env::temp_dir().join("RemoteControl"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("TwinLink"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -356,7 +356,7 @@ pub fn run() {
                 .map(|p| p.display().to_string())
                 .unwrap_or_else(|_| "unavailable".to_string());
             log::info!(
-                "Starting Remote Control v{} (os={}, dev={}, verbose={}, fp={}, data_dir={}, transfer_dir={}, log_dir={})",
+                "Starting TwinLink v{} (os={}, dev={}, verbose={}, fp={}, data_dir={}, transfer_dir={}, log_dir={})",
                 app.package_info().version,
                 std::env::consts::OS,
                 is_dev_build(),

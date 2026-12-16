@@ -1,6 +1,6 @@
-# Contributing to Remote Control
+# Contributing to TwinLink
 
-Thank you for considering contributing to **Remote Control**! Whether you are fixing a bug, adding a feature, or improving documentation, your help is appreciated.
+Thank you for considering contributing to **TwinLink**! Whether you are fixing a bug, adding a feature, or improving documentation, your help is appreciated.
 
 ## Ways to Contribute
 

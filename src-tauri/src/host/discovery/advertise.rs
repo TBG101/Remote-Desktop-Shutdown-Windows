@@ -2,7 +2,7 @@ use std::sync::{Mutex, OnceLock};
 
 use mdns_sd::{ServiceDaemon, ServiceInfo};
 
-pub const SERVICE_TYPE: &str = "_rdesk._udp.local.";
+pub const SERVICE_TYPE: &str = "_twinlink._udp.local.";
 pub const COMMAND_PORT: u16 = 8888;
 
 struct ActiveAdvertisement {
@@ -64,7 +64,7 @@ pub(crate) fn sanitize_mdns_host_label(name: &str) -> String {
     }
 
     if label.is_empty() {
-        "rdesk-host".to_string()
+        "twinlink-host".to_string()
     } else {
         label
     }
@@ -160,8 +160,8 @@ mod tests {
     fn sanitizes_spaces_and_punctuation_for_mdns_host() {
         assert_eq!(sanitize_mdns_host_label("Pixel 8 Pro"), "pixel-8-pro");
         assert_eq!(sanitize_mdns_host_label("  My_PC!! "), "my-pc");
-        assert_eq!(sanitize_mdns_host_label("---"), "rdesk-host");
-        assert_eq!(sanitize_mdns_host_label(""), "rdesk-host");
+        assert_eq!(sanitize_mdns_host_label("---"), "twinlink-host");
+        assert_eq!(sanitize_mdns_host_label(""), "twinlink-host");
 
         let long_name = "a".repeat(80);
         assert_eq!(sanitize_mdns_host_label(&long_name).len(), 63);

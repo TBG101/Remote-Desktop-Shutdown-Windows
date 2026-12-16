@@ -15,7 +15,7 @@ use tokio::fs::File;
 use tokio::io::AsyncReadExt;
 use tokio::sync::Mutex;
 
-use crate::client::models::{RdeskHost, TransferProgress, TransferStatus};
+use crate::client::models::{TransferProgress, TransferStatus, TwinLinkHost};
 use crate::identity::IdentityState;
 use crate::tls::{connect_quic, ALPN_H3};
 
@@ -179,7 +179,7 @@ async fn read_h3_response_body(
 #[tauri::command]
 pub async fn send_files(
     app: AppHandle,
-    host: RdeskHost,
+    host: TwinLinkHost,
     paths: Vec<String>,
     state: State<'_, TransferState>,
     identity: State<'_, IdentityState>,
@@ -320,7 +320,7 @@ pub async fn send_files(
 
     let prepare_req = Request::builder()
         .method(Method::POST)
-        .uri("https://rdesk/api/transfer/prepare-upload")
+        .uri("https://twinlink/api/transfer/prepare-upload")
         .header("content-type", "application/json")
         .body(())
         .map_err(|e| format!("Invalid prepare URI: {e}"))?;
@@ -438,7 +438,7 @@ pub async fn send_files(
         };
 
         let upload_uri = format!(
-            "https://rdesk/api/transfer/upload?sessionId={session_id}&fileId={file_id}&token={token}"
+            "https://twinlink/api/transfer/upload?sessionId={session_id}&fileId={file_id}&token={token}"
         );
         let upload_req = match Request::builder()
             .method(Method::POST)
@@ -651,7 +651,7 @@ pub async fn cancel_transfer(state: State<'_, TransferState>) -> Result<(), Stri
 
     if let Some(mut s) = session {
         let uri = format!(
-            "https://rdesk/api/transfer/cancel?sessionId={}",
+            "https://twinlink/api/transfer/cancel?sessionId={}",
             s.session_id
         );
         if let Ok(req) = Request::builder().method(Method::POST).uri(uri).body(()) {

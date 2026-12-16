@@ -8,7 +8,7 @@ export type DeviceOs =
   | "ios"
   | "unknown";
 
-export interface RdeskHost {
+export interface TwinLinkHost {
   name: string;
   address: string;
   port: number;

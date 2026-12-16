@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug or unexpected behavior in Remote Control
+description: Report a bug or unexpected behavior in TwinLink
 title: "[Bug]: "
 labels: ["bug"]
 body:
@@ -20,7 +20,7 @@ body:
       label: Steps to Reproduce
       description: How can we reproduce this issue?
       placeholder: |
-        1. Open Remote Control on ...
+        1. Open TwinLink on ...
         2. Connect to ...
         3. Click / tap ...
     validations:

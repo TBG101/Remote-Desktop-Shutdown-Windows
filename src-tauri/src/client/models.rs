@@ -21,7 +21,7 @@ pub enum DeviceOs {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct RdeskHost {
+pub struct TwinLinkHost {
     pub name: String,
     pub address: String,
     pub port: u16,

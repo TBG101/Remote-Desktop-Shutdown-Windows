@@ -8,7 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
-pub const LOG_FILE_STEM: &str = "remote-control";
+pub const LOG_FILE_STEM: &str = "twinlink";
 const MAX_LOG_FILE_SIZE: u128 = 5 * 1024 * 1024;
 const KEEP_ROTATED_FILES: usize = 5;
 const DEFAULT_MAX_LINES: usize = 400;
@@ -37,7 +37,7 @@ pub fn short_fp(fp: &str) -> String {
 
 /// Evaluates whether a log record should be emitted given current verbosity and build mode.
 pub fn should_log(target: &str, level: log::Level, verbose: bool, is_dev: bool) -> bool {
-    let is_app_target = target.starts_with("remote_shutdown") || target.starts_with("webview");
+    let is_app_target = target.starts_with("twinlink") || target.starts_with("webview");
     if is_app_target {
         if verbose || is_dev {
             level <= log::Level::Debug
@@ -105,7 +105,7 @@ pub fn install_panic_hook() {
         };
 
         log::error!(
-            target: "remote_shutdown_lib::panic",
+            target: "twinlink_lib::panic",
             "PANIC on thread '{thread}' at {location}: {payload}"
         );
 
@@ -338,20 +338,20 @@ mod tests {
     use uuid::Uuid;
 
     fn unique_temp_dir() -> PathBuf {
-        std::env::temp_dir().join(format!("rdesk_log_test_{}", Uuid::new_v4()))
+        std::env::temp_dir().join(format!("twinlink_log_test_{}", Uuid::new_v4()))
     }
 
     #[test]
     fn should_log_respects_targets_and_modes() {
         // Release + non-verbose: app Info allowed, app Debug denied, noisy deps Warn only
         assert!(should_log(
-            "remote_shutdown_lib::host",
+            "twinlink_lib::host",
             log::Level::Info,
             false,
             false
         ));
         assert!(!should_log(
-            "remote_shutdown_lib::host",
+            "twinlink_lib::host",
             log::Level::Debug,
             false,
             false
@@ -389,7 +389,7 @@ mod tests {
 
         // Dev build: app Debug allowed, noisy deps still Warn only unless verbose
         assert!(should_log(
-            "remote_shutdown_lib::host",
+            "twinlink_lib::host",
             log::Level::Debug,
             false,
             true
@@ -404,7 +404,7 @@ mod tests {
 
         // Verbose mode: app Debug + deps Info allowed
         assert!(should_log(
-            "remote_shutdown_lib::host",
+            "twinlink_lib::host",
             log::Level::Debug,
             true,
             false

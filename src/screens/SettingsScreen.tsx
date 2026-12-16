@@ -296,7 +296,7 @@ export function SettingsScreen({
                   description={
                     runtimeInfo?.isDev
                       ? "Disabled in development builds"
-                      : "Start Remote Control automatically when you sign in"
+                      : "Start TwinLink automatically when you sign in"
                   }
                   checked={runtimeInfo?.isDev ? false : settings.launchAtStartup}
                   disabled={Boolean(runtimeInfo?.isDev)}
@@ -464,7 +464,7 @@ export function SettingsScreen({
 
             <SettingsSection title="About & Reset">
               <SettingsActionRow
-                title={runtimeInfo?.isDev ? "Remote Control (Dev)" : "Remote Control"}
+                title={runtimeInfo?.isDev ? "TwinLink (Dev)" : "TwinLink"}
                 subtitle={`Version ${runtimeInfo?.appVersion ?? "0.1.0"} · ${
                   runtimeInfo?.platform ?? "unknown"
                 } · HTTP/3 (QUIC) + mTLS`}

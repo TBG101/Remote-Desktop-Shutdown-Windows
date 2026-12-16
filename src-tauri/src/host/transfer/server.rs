@@ -583,7 +583,7 @@ mod tests {
 
         let server_id = generate_identity().unwrap();
         let client_id = generate_identity().unwrap();
-        let dest_dir = std::env::temp_dir().join(format!("rdesk_h3_test_{}", Uuid::new_v4()));
+        let dest_dir = std::env::temp_dir().join(format!("twinlink_h3_test_{}", Uuid::new_v4()));
         fs::create_dir_all(&dest_dir).unwrap();
 
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -653,7 +653,7 @@ mod tests {
 
         let prepare_req = Request::builder()
             .method(Method::POST)
-            .uri("https://rdesk/api/transfer/prepare-upload")
+            .uri("https://twinlink/api/transfer/prepare-upload")
             .header("content-type", "application/json")
             .body(())
             .unwrap();
@@ -676,7 +676,7 @@ mod tests {
         let token = prepared.files.get("f0").unwrap();
 
         let upload_uri = format!(
-            "https://rdesk/api/transfer/upload?sessionId={}&fileId=f0&token={}",
+            "https://twinlink/api/transfer/upload?sessionId={}&fileId=f0&token={}",
             prepared.session_id, token
         );
         let upload_req = Request::builder()
@@ -720,8 +720,10 @@ mod tests {
 
         let server_id = generate_identity().unwrap();
         let client_id = generate_identity().unwrap();
-        let default_dir = std::env::temp_dir().join(format!("rdesk_h3_default_{}", Uuid::new_v4()));
-        let custom_dir = std::env::temp_dir().join(format!("rdesk_h3_custom_{}", Uuid::new_v4()));
+        let default_dir =
+            std::env::temp_dir().join(format!("twinlink_h3_default_{}", Uuid::new_v4()));
+        let custom_dir =
+            std::env::temp_dir().join(format!("twinlink_h3_custom_{}", Uuid::new_v4()));
         fs::create_dir_all(&default_dir).unwrap();
 
         let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -796,7 +798,7 @@ mod tests {
 
         let prepare_req = Request::builder()
             .method(Method::POST)
-            .uri("https://rdesk/api/transfer/prepare-upload")
+            .uri("https://twinlink/api/transfer/prepare-upload")
             .header("content-type", "application/json")
             .body(())
             .unwrap();
@@ -819,7 +821,7 @@ mod tests {
         let token = prepared.files.get("f0").unwrap();
 
         let upload_uri = format!(
-            "https://rdesk/api/transfer/upload?sessionId={}&fileId=f0&token={}",
+            "https://twinlink/api/transfer/upload?sessionId={}&fileId=f0&token={}",
             prepared.session_id, token
         );
         let upload_req = Request::builder()

@@ -39,7 +39,7 @@ pub fn generate_identity() -> Result<DeviceIdentity, String> {
 
     let mut params = CertificateParams::default();
     let mut dn = DistinguishedName::new();
-    dn.push(DnType::CommonName, "RemoteControl Device");
+    dn.push(DnType::CommonName, "TwinLink Device");
     params.distinguished_name = dn;
 
     let cert = params
@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     fn unique_temp_dir() -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("rdesk_identity_test_{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("twinlink_identity_test_{}", uuid::Uuid::new_v4()))
     }
 
     #[test]

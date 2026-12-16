@@ -24,7 +24,7 @@ import {
   MouseButton,
   RemoteKey,
   type MediaAction,
-  type RdeskHost,
+  type TwinLinkHost,
   type TransferProgress,
   type VolumeAction,
 } from "../api/types";
@@ -44,7 +44,7 @@ import { logger } from "../utils/logger";
 const SENTINEL = "\u200B";
 
 interface DeviceScreenProps {
-  host: RdeskHost;
+  host: TwinLinkHost;
   onBack: () => void;
 }
 

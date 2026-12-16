@@ -1,13 +1,13 @@
 import { ChevronRight, Monitor, Smartphone } from "lucide-react";
-import { formatShortFingerprint, type RdeskHost } from "../../api/types";
+import { formatShortFingerprint, type TwinLinkHost } from "../../api/types";
 
 interface DeviceCardProps {
-  host: RdeskHost;
+  host: TwinLinkHost;
   index: number;
-  onSelect: (host: RdeskHost) => void;
+  onSelect: (host: TwinLinkHost) => void;
 }
 
-function getDeviceLabel(host: RdeskHost): string {
+function getDeviceLabel(host: TwinLinkHost): string {
   if (host.deviceType === "android") {
     return "Android";
   }
@@ -26,7 +26,7 @@ function getDeviceLabel(host: RdeskHost): string {
   }
 }
 
-function getFallbackName(host: RdeskHost): string {
+function getFallbackName(host: TwinLinkHost): string {
   switch (host.deviceType) {
     case "android":
       return "Android";

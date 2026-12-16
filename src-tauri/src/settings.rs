@@ -216,7 +216,7 @@ mod tests {
     use uuid::Uuid;
 
     fn unique_temp_dir() -> PathBuf {
-        std::env::temp_dir().join(format!("rdesk_settings_test_{}", Uuid::new_v4()))
+        std::env::temp_dir().join(format!("twinlink_settings_test_{}", Uuid::new_v4()))
     }
 
     #[test]

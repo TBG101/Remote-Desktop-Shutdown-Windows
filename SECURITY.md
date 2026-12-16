@@ -10,7 +10,7 @@ Because this project is in active early development (`0.1.x`), security fixes ar
 
 ## Security Model
 
-Remote Control operates over your local network using **HTTP/3 (QUIC)** with **mutual TLS (mTLS)** and per-device cryptographic fingerprints. Because the host exposes input simulation, file transfer, and system power actions (shutdown/reboot) on the local network, security issues in transport, authentication, path handling, or command execution are treated as high priority.
+TwinLink operates over your local network using **HTTP/3 (QUIC)** with **mutual TLS (mTLS)** and per-device cryptographic fingerprints. Because the host exposes input simulation, file transfer, and system power actions (shutdown/reboot) on the local network, security issues in transport, authentication, path handling, or command execution are treated as high priority.
 
 ## Reporting a Vulnerability
 

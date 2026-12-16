@@ -1,4 +1,4 @@
-# Remote Control
+# TwinLink
 
 [![CI](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)

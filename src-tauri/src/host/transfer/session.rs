@@ -272,7 +272,7 @@ mod tests {
 
     #[test]
     fn validates_tokens_and_cleans_part_files_on_cancel() {
-        let temp_dir = std::env::temp_dir().join(format!("rdesk_test_{}", Uuid::new_v4()));
+        let temp_dir = std::env::temp_dir().join(format!("twinlink_test_{}", Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).unwrap();
 
         let store = SessionStore::new();
