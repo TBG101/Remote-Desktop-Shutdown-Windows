@@ -1,6 +1,6 @@
 # TwinLink
 
-[![CI](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/actions/workflows/ci.yml/badge.svg)](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/actions/workflows/ci.yml)
+[![CI](https://github.com/TBG101/TwinLink/actions/workflows/ci.yml/badge.svg)](https://github.com/TBG101/TwinLink/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A fast, lightweight, **all-in-one cross-platform** local-network remote control and file transfer application built with **Tauri v2**, **React**, **TypeScript**, and **Rust**.
@@ -27,7 +27,7 @@ Every device runs the **same unified app**—no separate mobile or desktop compa
 
 ### Prebuilt Releases
 
-Download the latest installer or binary from the [Releases](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/releases) page.
+Download the latest installer or binary from the [Releases](https://github.com/TBG101/TwinLink/releases) page.
 
 ### Building from Source
 
@@ -41,8 +41,8 @@ Download the latest installer or binary from the [Releases](https://github.com/T
 #### Run in Development
 
 ```bash
-git clone https://github.com/TBG101/Remote-Desktop-Shutdown-Windows.git
-cd Remote-Desktop-Shutdown-Windows
+git clone https://github.com/TBG101/TwinLink.git
+cd TwinLink
 npm install
 
 # Desktop
