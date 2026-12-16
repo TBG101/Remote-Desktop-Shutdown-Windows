@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Remote Control",
+  "productName": "TwinLink",
   "version": "0.1.0",
-  "identifier": "com.rdesk.remotecontrol",
+  "identifier": "com.twinlink.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Remote Control",
+        "title": "TwinLink",
         "width": 900,
         "height": 680,
         "minWidth": 380,

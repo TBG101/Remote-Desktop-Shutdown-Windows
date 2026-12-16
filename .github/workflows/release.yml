@@ -44,7 +44,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: "Remote Control ${{ github.ref_name }}"
+          releaseName: "TwinLink ${{ github.ref_name }}"
           releaseBody: "See the changelog or commits for details on what's included in this release."
           releaseDraft: true
           prerelease: false

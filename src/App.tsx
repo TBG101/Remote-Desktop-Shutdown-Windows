@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { RdeskHost } from "./api/types";
+import type { TwinLinkHost } from "./api/types";
 import { SettingsProvider } from "./context/SettingsContext";
 import { DeviceScreen } from "./screens/DeviceScreen";
 import { DownloadHistoryScreen } from "./screens/DownloadHistoryScreen";
@@ -10,7 +10,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 type OverlayScreen = "history" | "settings" | "logs" | null;
 
 export function App() {
-  const [selectedHost, setSelectedHost] = useState<RdeskHost | null>(null);
+  const [selectedHost, setSelectedHost] = useState<TwinLinkHost | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlayScreen>(null);
 
   return (

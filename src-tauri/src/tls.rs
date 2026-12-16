@@ -18,8 +18,8 @@ use rustls::{
 use crate::identity::{fingerprint_from_cert_der, DeviceIdentity};
 
 pub const ALPN_H3: &[u8] = b"h3";
-pub const ALPN_CONTROL: &[u8] = b"rdesk-ctrl";
-pub const QUIC_SNI: &str = "rdesk";
+pub const ALPN_CONTROL: &[u8] = b"twinlink-ctrl";
+pub const QUIC_SNI: &str = "twinlink";
 
 #[allow(deprecated)]
 fn ring_provider() -> Arc<CryptoProvider> {

@@ -20,4 +20,4 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--keep class com.rdesk.remotecontrol.AndroidHostBridge { *; }
+-keep class com.twinlink.app.AndroidHostBridge { *; }

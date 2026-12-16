@@ -1,4 +1,4 @@
-package com.rdesk.remotecontrol
+package com.twinlink.app
 
 import android.content.Context
 import android.net.wifi.WifiManager
@@ -28,7 +28,7 @@ class MainActivity : TauriActivity() {
       val lock = multicastLock ?: run {
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
           ?: return
-        wifi.createMulticastLock("rdesk_mdns").apply {
+        wifi.createMulticastLock("twinlink_mdns").apply {
           setReferenceCounted(false)
           multicastLock = this
         }

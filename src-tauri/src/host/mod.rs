@@ -23,7 +23,7 @@ pub fn default_device_name() -> String {
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Remote Control".to_string());
+        .unwrap_or_else(|| "TwinLink".to_string());
 
     if crate::is_dev_build() {
         format!("{base} (Dev)")

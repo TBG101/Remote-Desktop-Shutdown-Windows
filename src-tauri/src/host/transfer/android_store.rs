@@ -51,7 +51,7 @@ fn invoke_bridge(
         .map_err(|e| format!("getClassLoader return value invalid: {e}"))?;
 
     let bridge_name = env
-        .new_string("com.rdesk.remotecontrol.AndroidHostBridge")
+        .new_string("com.twinlink.app.AndroidHostBridge")
         .map_err(|e| format!("Failed to allocate bridge class name: {e}"))?;
 
     let class_obj = env

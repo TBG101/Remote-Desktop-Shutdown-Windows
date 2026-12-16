@@ -5,10 +5,10 @@ use std::thread;
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use tauri::{AppHandle, Emitter, State};
 
-use crate::client::models::{DeviceOs, DeviceType, RdeskHost};
+use crate::client::models::{DeviceOs, DeviceType, TwinLinkHost};
 use crate::identity::IdentityState;
 
-const SERVICE_TYPE: &str = "_rdesk._udp.local.";
+const SERVICE_TYPE: &str = "_twinlink._udp.local.";
 
 pub struct DiscoveryState {
     inner: Arc<Mutex<DiscoveryInner>>,
@@ -16,7 +16,7 @@ pub struct DiscoveryState {
 
 struct DiscoveryInner {
     daemon: Option<ServiceDaemon>,
-    hosts: HashMap<String, RdeskHost>,
+    hosts: HashMap<String, TwinLinkHost>,
     generation: u64,
 }
 
@@ -41,8 +41,8 @@ impl DiscoveryState {
     }
 }
 
-fn sorted_hosts(map: &HashMap<String, RdeskHost>) -> Vec<RdeskHost> {
-    let mut list: Vec<RdeskHost> = map.values().cloned().collect();
+fn sorted_hosts(map: &HashMap<String, TwinLinkHost>) -> Vec<TwinLinkHost> {
+    let mut list: Vec<TwinLinkHost> = map.values().cloned().collect();
     list.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.address.cmp(&b.address)));
     list
 }
@@ -102,7 +102,7 @@ fn is_self_device(peer_fingerprint: Option<&str>, own_fingerprint: &str) -> bool
 
 fn clean_instance_name(fullname: &str) -> String {
     fullname
-        .strip_suffix("._rdesk._udp.local.")
+        .strip_suffix("._twinlink._udp.local.")
         .or_else(|| fullname.strip_suffix('.'))
         .unwrap_or(fullname)
         .to_string()
@@ -133,7 +133,7 @@ pub fn start_discovery(
 
     log::info!("Started LAN mDNS discovery (gen={generation})");
 
-    let _ = app.emit("hosts-updated", Vec::<RdeskHost>::new());
+    let _ = app.emit("hosts-updated", Vec::<TwinLinkHost>::new());
 
     let inner = Arc::clone(&state.inner);
     thread::spawn(move || {
@@ -181,7 +181,7 @@ pub fn start_discovery(
                             );
                             guard.hosts.insert(
                                 fullname,
-                                RdeskHost {
+                                TwinLinkHost {
                                     name,
                                     address,
                                     port,
@@ -230,7 +230,7 @@ pub fn stop_discovery(state: State<'_, DiscoveryState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_hosts(state: State<'_, DiscoveryState>) -> Result<Vec<RdeskHost>, String> {
+pub fn get_hosts(state: State<'_, DiscoveryState>) -> Result<Vec<TwinLinkHost>, String> {
     let guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
     Ok(sorted_hosts(&guard.hosts))
 }

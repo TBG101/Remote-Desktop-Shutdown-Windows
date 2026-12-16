@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn record_persist_delete_and_clear_round_trip() {
-        let dir = std::env::temp_dir().join(format!("rdesk_history_test_{}", Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("twinlink_history_test_{}", Uuid::new_v4()));
         let store = DownloadHistoryStore::load_or_create(&dir);
         assert!(store.list().is_empty());
 

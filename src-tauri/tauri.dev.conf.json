@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Remote Control (Dev)",
-  "identifier": "com.rdesk.remotecontrol.dev",
+  "productName": "TwinLink (Dev)",
+  "identifier": "com.twinlink.app.dev",
   "app": {
     "windows": [
       {
-        "title": "Remote Control (Dev)"
+        "title": "TwinLink (Dev)"
       }
     ]
   }

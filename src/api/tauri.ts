@@ -9,7 +9,7 @@ import type {
   LogSnapshot,
   MediaAction,
   MouseButton,
-  RdeskHost,
+  TwinLinkHost,
   RemoteKey,
   RuntimeInfo,
   TransferProgress,
@@ -28,14 +28,14 @@ export function stopDiscovery(): Promise<void> {
   return invoke("stop_discovery");
 }
 
-export function getHosts(): Promise<RdeskHost[]> {
+export function getHosts(): Promise<TwinLinkHost[]> {
   return invoke("get_hosts");
 }
 
 export function onHostsUpdated(
-  handler: (hosts: RdeskHost[]) => void
+  handler: (hosts: TwinLinkHost[]) => void
 ): Promise<UnlistenFn> {
-  return listen<RdeskHost[]>("hosts-updated", (event) => {
+  return listen<TwinLinkHost[]>("hosts-updated", (event) => {
     handler(event.payload);
   });
 }
@@ -117,7 +117,7 @@ export async function pickFiles(): Promise<string[]> {
   return Array.isArray(selected) ? selected : [selected];
 }
 
-export function sendFiles(host: RdeskHost, paths: string[]): Promise<void> {
+export function sendFiles(host: TwinLinkHost, paths: string[]): Promise<void> {
   return invoke("send_files", { host, paths });
 }
 

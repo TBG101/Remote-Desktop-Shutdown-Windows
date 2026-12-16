@@ -5,7 +5,7 @@ import {
   onHostsUpdated,
   startDiscovery,
 } from "../api/tauri";
-import type { RdeskHost } from "../api/types";
+import type { TwinLinkHost } from "../api/types";
 import { DeviceCard } from "../components/home/DeviceCard";
 import { DiscoveryError } from "../components/home/DiscoveryError";
 import { HomeHeader } from "../components/home/HomeHeader";
@@ -14,7 +14,7 @@ import { logger } from "../utils/logger";
 
 interface HomeScreenProps {
   isVisible: boolean;
-  onSelectHost: (host: RdeskHost) => void;
+  onSelectHost: (host: TwinLinkHost) => void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
 }
@@ -25,7 +25,7 @@ export function HomeScreen({
   onOpenHistory,
   onOpenSettings,
 }: HomeScreenProps) {
-  const [hosts, setHosts] = useState<RdeskHost[]>([]);
+  const [hosts, setHosts] = useState<TwinLinkHost[]>([]);
   const [hasError, setHasError] = useState(false);
   const [isRescanning, setIsRescanning] = useState(false);
   const [ownFingerprint, setOwnFingerprint] = useState<string | null>(null);
