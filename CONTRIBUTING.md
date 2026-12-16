@@ -4,8 +4,8 @@ Thank you for considering contributing to **TwinLink**! Whether you are fixing a
 
 ## Ways to Contribute
 
-- **Report bugs:** Open a [Bug Report](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/issues/new?template=bug_report.yml).
-- **Suggest features:** Open a [Feature Request](https://github.com/TBG101/Remote-Desktop-Shutdown-Windows/issues/new?template=feature_request.yml).
+- **Report bugs:** Open a [Bug Report](https://github.com/TBG101/TwinLink/issues/new?template=bug_report.yml).
+- **Suggest features:** Open a [Feature Request](https://github.com/TBG101/TwinLink/issues/new?template=feature_request.yml).
 - **Submit pull requests:** Fix issues, add enhancements, or improve docs.
 
 > For security vulnerabilities, please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
@@ -23,8 +23,8 @@ Thank you for considering contributing to **TwinLink**! Whether you are fixing a
 
 1. Fork the repository and clone your fork:
    ```bash
-   git clone https://github.com/<your-username>/Remote-Desktop-Shutdown-Windows.git
-   cd Remote-Desktop-Shutdown-Windows
+   git clone https://github.com/<your-username>/TwinLink.git
+   cd TwinLink
    ```
 2. Install frontend dependencies:
    ```bash
