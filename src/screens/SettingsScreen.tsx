@@ -138,7 +138,7 @@ export function SettingsScreen({
     settings.downloadDir ?? runtimeInfo?.defaultDownloadDir ?? "Default folder";
 
   const isDev = Boolean(runtimeInfo?.isDev);
-  const currentVersion = runtimeInfo?.appVersion ?? "2.0.0";
+  const currentVersion = runtimeInfo?.appVersion ?? "2.1.0";
 
   let updateSubtitle = `Current version v${currentVersion}`;
   let updateButtonLabel = "Check";
@@ -574,7 +574,7 @@ export function SettingsScreen({
             <SettingsSection title="About & Reset">
               <SettingsActionRow
                 title={runtimeInfo?.isDev ? "TwinLink (Dev)" : "TwinLink"}
-                subtitle={`Version ${runtimeInfo?.appVersion ?? "2.0.0"} · ${
+                subtitle={`Version ${currentVersion} · ${
                   runtimeInfo?.platform ?? "unknown"
                 } · HTTP/3 (QUIC) + mTLS`}
               />
