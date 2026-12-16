@@ -44,6 +44,8 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "TwinLink ${{ github.ref_name }}"
@@ -145,13 +147,40 @@ jobs:
             VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           fi
           mkdir -p android-dist
-          cp "$APK_PATH" "android-dist/TwinLink_${VERSION}_android-universal.apk"
+          APK_FILE="TwinLink_${VERSION}_android-universal.apk"
+          cp "$APK_PATH" "android-dist/${APK_FILE}"
+
+          APK_SHA256=$(sha256sum "android-dist/${APK_FILE}" | awk '{print $1}')
+          APK_SIZE=$(stat -c%s "android-dist/${APK_FILE}")
+          PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+          else
+            TAG_NAME="v${VERSION}"
+          fi
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG_NAME}/${APK_FILE}"
+
+          VERSION="$VERSION" PUB_DATE="$PUB_DATE" APK_URL="$APK_URL" APK_SHA256="$APK_SHA256" APK_SIZE="$APK_SIZE" \
+            node -e '
+              const fs = require("fs");
+              const manifest = {
+                version: process.env.VERSION,
+                notes: "See the GitHub release for details.",
+                pub_date: process.env.PUB_DATE,
+                url: process.env.APK_URL,
+                sha256: process.env.APK_SHA256,
+                size: Number(process.env.APK_SIZE),
+              };
+              fs.writeFileSync("android-dist/android-latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            '
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: android-dist/*.apk
+          path: |
+            android-dist/*.apk
+            android-dist/android-latest.json
           if-no-files-found: error
 
       - name: Clean up signing files
@@ -175,4 +204,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload "${{ github.ref_name }}" android-dist/*.apk --clobber -R "${{ github.repository }}"
+          gh release upload "${{ github.ref_name }}" android-dist/*.apk android-dist/android-latest.json --clobber -R "${{ github.repository }}"

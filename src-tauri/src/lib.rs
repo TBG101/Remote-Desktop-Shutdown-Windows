@@ -11,6 +11,7 @@ mod logging;
 mod protocol;
 mod settings;
 mod tls;
+mod updater;
 
 use client::discovery::{get_hosts, start_discovery, stop_discovery, DiscoveryState};
 use client::remote::{
@@ -23,6 +24,7 @@ use host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
 use identity::{generate_identity, get_device_fingerprint, load_or_create_identity, IdentityState};
 use logging::{clear_logs, get_recent_logs, open_log_folder};
 use settings::{AppSettings, RuntimeInfo, SettingsStore};
+use updater::{check_for_update, install_update, UpdaterState};
 
 static DEV_BUILD: AtomicBool = AtomicBool::new(cfg!(debug_assertions));
 
@@ -214,7 +216,7 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
         let window_handle = window.clone();
         window.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if window_settings.get().close_to_tray {
+                if !updater::is_updating() && window_settings.get().close_to_tray {
                     api.prevent_close();
                     let _ = window_handle.hide();
                 }
@@ -319,13 +321,15 @@ pub fn run() {
                     // Visibility on startup is managed by the `start_minimized` setting.
                     .with_state_flags(StateFlags::all().difference(StateFlags::VISIBLE))
                     .build(),
-            );
+            )
+            .plugin(tauri_plugin_updater::Builder::new().build());
     }
 
     builder
         .manage(DiscoveryState::new())
         .manage(RemoteState::new())
         .manage(TransferState::new())
+        .manage(UpdaterState::new())
         .setup(|app| {
             DEV_BUILD.store(
                 cfg!(debug_assertions) || app.config().identifier.ends_with(".dev"),
@@ -414,6 +418,8 @@ pub fn run() {
             get_recent_logs,
             clear_logs,
             open_log_folder,
+            check_for_update,
+            install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
