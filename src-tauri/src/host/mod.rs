@@ -54,7 +54,7 @@ pub fn sync_advertisement(settings: &AppSettings, fingerprint: &str) {
 
     let name = effective_device_name(settings);
     if let Err(err) = discovery::advertise::start_or_update(&name, quic_port, fingerprint) {
-        eprintln!("Failed to update mDNS advertisement: {err}");
+        log::error!("Failed to update mDNS advertisement: {err}");
     }
 }
 
@@ -70,20 +70,20 @@ pub fn start_host_daemon(
     {
         Ok(s) => s,
         Err(err) => {
-            eprintln!("Failed to bind host QUIC UDP socket: {err}");
+            log::error!("Failed to bind host QUIC UDP socket: {err}");
             return;
         }
     };
 
     if let Err(err) = socket.set_nonblocking(true) {
-        eprintln!("Failed to set host QUIC socket nonblocking: {err}");
+        log::error!("Failed to set host QUIC socket nonblocking: {err}");
         return;
     }
 
     let quic_port = match socket.local_addr() {
         Ok(addr) => addr.port(),
         Err(err) => {
-            eprintln!("Failed to read host QUIC socket address: {err}");
+            log::error!("Failed to read host QUIC socket address: {err}");
             return;
         }
     };
@@ -93,7 +93,7 @@ pub fn start_host_daemon(
     let server_config = match build_server_config(&identity) {
         Ok(cfg) => cfg,
         Err(err) => {
-            eprintln!("Failed to build host QUIC TLS server config: {err}");
+            log::error!("Failed to build host QUIC TLS server config: {err}");
             return;
         }
     };
@@ -110,17 +110,21 @@ pub fn start_host_daemon(
         ) {
             Ok(ep) => ep,
             Err(err) => {
-                eprintln!("Failed to start host QUIC endpoint: {err}");
+                log::error!("Failed to start host QUIC endpoint: {err}");
                 return;
             }
         };
 
-        println!("QUIC mTLS host listening on 0.0.0.0:{quic_port}");
+        log::info!("QUIC mTLS host listening on 0.0.0.0:{quic_port}");
 
         let store = Arc::new(transfer::session::SessionStore::new());
 
         while let Some(incoming) = endpoint.accept().await {
+            let remote_addr = incoming.remote_address();
             if !settings.get().discoverable {
+                log::debug!(
+                    "Refused incoming QUIC connection from {remote_addr} (discoverable=false)"
+                );
                 incoming.refuse();
                 continue;
             }
@@ -135,12 +139,24 @@ pub fn start_host_daemon(
                 let conn = match incoming.await {
                     Ok(c) => c,
                     Err(err) => {
-                        eprintln!("Incoming QUIC mTLS handshake failed: {err}");
+                        log::warn!("Incoming QUIC mTLS handshake failed from {remote_addr}: {err}");
                         return;
                     }
                 };
 
-                match negotiated_alpn(&conn).as_deref() {
+                let alpn = negotiated_alpn(&conn);
+                let peer_fp = crate::tls::peer_fingerprint(&conn)
+                    .map(|fp| crate::logging::short_fp(&fp))
+                    .unwrap_or_else(|| "none".to_string());
+                log::debug!(
+                    "Accepted QUIC mTLS connection from {} (fp={}, alpn={:?})",
+                    conn.remote_address(),
+                    peer_fp,
+                    alpn.as_deref()
+                        .map(|a| String::from_utf8_lossy(a).into_owned())
+                );
+
+                match alpn.as_deref() {
                     Some(ALPN_H3) => {
                         transfer::server::handle_h3_connection(
                             conn,
@@ -156,7 +172,10 @@ pub fn start_host_daemon(
                         network::server::handle_control_connection(conn, settings).await;
                     }
                     other => {
-                        eprintln!("Closing QUIC connection with unsupported ALPN: {other:?}");
+                        log::warn!(
+                            "Closing QUIC connection from {} with unsupported ALPN: {other:?}",
+                            conn.remote_address()
+                        );
                         conn.close(0u32.into(), b"unsupported alpn");
                     }
                 }

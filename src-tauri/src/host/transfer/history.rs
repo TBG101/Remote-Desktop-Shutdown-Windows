@@ -69,7 +69,10 @@ impl DownloadHistoryStore {
                     parsed
                 }
                 Err(err) => {
-                    eprintln!("Failed to parse download history: {err}; starting fresh");
+                    log::warn!(
+                        "Failed to parse download history at {}: {err}; starting fresh",
+                        path.display()
+                    );
                     Vec::new()
                 }
             },

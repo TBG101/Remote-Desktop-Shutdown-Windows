@@ -114,10 +114,14 @@ pub fn start_discovery(
     state: State<'_, DiscoveryState>,
     identity: State<'_, IdentityState>,
 ) -> Result<(), String> {
-    let daemon = ServiceDaemon::new().map_err(|e| format!("Failed to start mDNS daemon: {e}"))?;
-    let receiver = daemon
-        .browse(SERVICE_TYPE)
-        .map_err(|e| format!("Failed to browse mDNS service: {e}"))?;
+    let daemon = ServiceDaemon::new().map_err(|e| {
+        log::warn!("Failed to start mDNS discovery daemon: {e}");
+        format!("Failed to start mDNS daemon: {e}")
+    })?;
+    let receiver = daemon.browse(SERVICE_TYPE).map_err(|e| {
+        log::warn!("Failed to browse mDNS service {SERVICE_TYPE}: {e}");
+        format!("Failed to browse mDNS service: {e}")
+    })?;
 
     let own_fingerprint = identity.fingerprint().to_string();
     let generation = {
@@ -126,6 +130,8 @@ pub fn start_discovery(
         guard.daemon = Some(daemon);
         guard.generation
     };
+
+    log::info!("Started LAN mDNS discovery (gen={generation})");
 
     let _ = app.emit("hosts-updated", Vec::<RdeskHost>::new());
 
@@ -162,14 +168,23 @@ pub fn start_discovery(
                             parse_fingerprint(info.get_property_val_str("fingerprint"));
 
                         if is_self_device(fingerprint.as_deref(), &own_fingerprint) {
+                            log::debug!("Filtered self mDNS advertisement '{name}' ({address})");
                             guard.hosts.remove(&fullname).is_some()
                         } else {
+                            let port = info.get_port();
+                            let fp_short = fingerprint
+                                .as_deref()
+                                .map(crate::logging::short_fp)
+                                .unwrap_or_else(|| "none".to_string());
+                            log::debug!(
+                                "Discovered host '{name}' at {address}:{port} (type={device_type:?}, os={os:?}, fp={fp_short})"
+                            );
                             guard.hosts.insert(
                                 fullname,
                                 RdeskHost {
                                     name,
                                     address,
-                                    port: info.get_port(),
+                                    port,
                                     transfer_port,
                                     device_type,
                                     os,
@@ -183,7 +198,14 @@ pub fn start_discovery(
                     }
                 }
                 ServiceEvent::ServiceRemoved(_, fullname) => {
-                    guard.hosts.remove(&fullname).is_some()
+                    let removed = guard.hosts.remove(&fullname).is_some();
+                    if removed {
+                        log::debug!(
+                            "Host removed from LAN discovery: {}",
+                            clean_instance_name(&fullname)
+                        );
+                    }
+                    removed
                 }
                 _ => false,
             };
@@ -202,6 +224,7 @@ pub fn start_discovery(
 #[tauri::command]
 pub fn stop_discovery(state: State<'_, DiscoveryState>) -> Result<(), String> {
     let mut guard = state.inner.lock().map_err(|_| "Discovery lock poisoned")?;
+    log::info!("Stopping LAN mDNS discovery (gen={})", guard.generation);
     DiscoveryState::stop_locked(&mut guard);
     Ok(())
 }

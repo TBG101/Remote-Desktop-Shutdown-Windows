@@ -1,11 +1,13 @@
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod client;
 mod host;
 mod identity;
+mod logging;
 mod protocol;
 mod settings;
 mod tls;
@@ -19,12 +21,13 @@ use client::remote::{
 use client::transfer::{cancel_transfer, send_files, TransferState};
 use host::transfer::history::{DownloadHistoryEntry, DownloadHistoryStore};
 use identity::{generate_identity, get_device_fingerprint, load_or_create_identity, IdentityState};
+use logging::{clear_logs, get_recent_logs, open_log_folder};
 use settings::{AppSettings, RuntimeInfo, SettingsStore};
 
-static DEV_BUILD: OnceLock<bool> = OnceLock::new();
+static DEV_BUILD: AtomicBool = AtomicBool::new(cfg!(debug_assertions));
 
 pub(crate) fn is_dev_build() -> bool {
-    *DEV_BUILD.get_or_init(|| cfg!(debug_assertions))
+    DEV_BUILD.load(Ordering::Relaxed)
 }
 
 struct HistoryState(Arc<DownloadHistoryStore>);
@@ -50,9 +53,21 @@ fn apply_side_effects(app: &AppHandle, prev: &AppSettings, saved: &AppSettings, 
                 app.autolaunch().disable()
             };
             if let Err(err) = res {
-                eprintln!("Failed to update autostart setting: {err}");
+                log::warn!("Failed to update autostart setting: {err}");
             }
         }
+    }
+
+    if prev.verbose_logging != saved.verbose_logging {
+        logging::set_verbose_logging(saved.verbose_logging);
+        log::info!(
+            "Verbose logging {}",
+            if saved.verbose_logging {
+                "enabled"
+            } else {
+                "disabled"
+            }
+        );
     }
 
     if prev.discoverable != saved.discoverable || prev.device_name != saved.device_name {
@@ -71,6 +86,7 @@ fn update_settings(
 ) -> Result<AppSettings, String> {
     let prev = state.store.get();
     let saved = state.store.update(settings)?;
+    log::debug!("Settings updated");
     apply_side_effects(&app, &prev, &saved, identity.fingerprint());
     Ok(saved)
 }
@@ -83,6 +99,7 @@ fn reset_settings(
 ) -> Result<AppSettings, String> {
     let prev = state.store.get();
     let saved = state.store.reset()?;
+    log::info!("Settings reset to defaults");
     apply_side_effects(&app, &prev, &saved, identity.fingerprint());
     Ok(saved)
 }
@@ -184,7 +201,7 @@ fn setup_desktop(app: &tauri::App, settings: &Arc<SettingsStore>) -> tauri::Resu
             app.autolaunch().disable()
         };
         if let Err(err) = autostart_result {
-            eprintln!("Failed to sync autostart: {err}");
+            log::warn!("Failed to sync autostart: {err}");
         }
     }
 
@@ -280,8 +297,11 @@ fn resolve_app_data_dir(app: &tauri::App) -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    logging::install_panic_hook();
+
     #[cfg_attr(not(desktop), allow(unused_mut))]
     let mut builder = tauri::Builder::default()
+        .plugin(logging::build_plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init());
 
@@ -307,13 +327,15 @@ pub fn run() {
         .manage(RemoteState::new())
         .manage(TransferState::new())
         .setup(|app| {
-            let _ =
-                DEV_BUILD.set(cfg!(debug_assertions) || app.config().identifier.ends_with(".dev"));
+            DEV_BUILD.store(
+                cfg!(debug_assertions) || app.config().identifier.ends_with(".dev"),
+                Ordering::Relaxed,
+            );
             let app_data_dir = resolve_app_data_dir(app);
             let device_identity = match load_or_create_identity(&app_data_dir) {
                 Ok(identity) => identity,
                 Err(err) => {
-                    eprintln!("Failed to persist device identity: {err}; using ephemeral identity");
+                    log::error!("Failed to persist device identity: {err}; using ephemeral identity");
                     generate_identity().expect("ephemeral device identity generation failed")
                 }
             };
@@ -325,6 +347,26 @@ pub fn run() {
 
             let transfer_dir = resolve_transfer_dir(app);
             let settings_store = Arc::new(SettingsStore::load_or_create(&app_data_dir));
+            let initial_settings = settings_store.get();
+            logging::set_verbose_logging(initial_settings.verbose_logging);
+
+            let log_dir_display = app
+                .path()
+                .app_log_dir()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|_| "unavailable".to_string());
+            log::info!(
+                "Starting Remote Control v{} (os={}, dev={}, verbose={}, fp={}, data_dir={}, transfer_dir={}, log_dir={})",
+                app.package_info().version,
+                std::env::consts::OS,
+                is_dev_build(),
+                initial_settings.verbose_logging,
+                logging::short_fp(&host_identity.fingerprint),
+                app_data_dir.display(),
+                transfer_dir.display(),
+                log_dir_display
+            );
+
             app.manage(SettingsState {
                 store: Arc::clone(&settings_store),
                 default_download_dir: transfer_dir.clone(),
@@ -369,6 +411,9 @@ pub fn run() {
             delete_download_history_entry,
             clear_download_history,
             open_download_location,
+            get_recent_logs,
+            clear_logs,
+            open_log_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

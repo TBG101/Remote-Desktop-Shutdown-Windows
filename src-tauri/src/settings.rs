@@ -36,6 +36,7 @@ pub struct AppSettings {
     pub allow_remote_input: bool,
     pub allow_remote_power: bool,
     pub device_name: Option<String>,
+    pub verbose_logging: bool,
 }
 
 impl Default for AppSettings {
@@ -56,6 +57,7 @@ impl Default for AppSettings {
             allow_remote_input: true,
             allow_remote_power: true,
             device_name: None,
+            verbose_logging: false,
         }
     }
 }
@@ -127,7 +129,10 @@ impl SettingsStore {
             Ok(raw) => match serde_json::from_str::<AppSettings>(&raw) {
                 Ok(parsed) => parsed.sanitize(),
                 Err(err) => {
-                    eprintln!("Failed to parse settings: {err}; using defaults");
+                    log::warn!(
+                        "Failed to parse settings at {}: {err}; using defaults",
+                        path.display()
+                    );
                     AppSettings::default()
                 }
             },
@@ -236,6 +241,7 @@ mod tests {
             allow_remote_input: false,
             allow_remote_power: false,
             device_name: Some("Living Room PC".to_string()),
+            verbose_logging: true,
         };
 
         let saved = store
@@ -273,6 +279,7 @@ mod tests {
         assert_eq!(loaded.pointer_sensitivity, DEFAULT_POINTER_SENSITIVITY);
         assert!(loaded.discoverable);
         assert!(loaded.launch_at_startup);
+        assert!(!loaded.verbose_logging);
 
         let _ = fs::remove_dir_all(&dir);
     }

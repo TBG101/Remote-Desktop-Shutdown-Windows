@@ -109,6 +109,18 @@ pub fn start_or_update(
     let fullname = info.get_fullname().to_string();
     mdns.register(info)?;
 
+    log::info!(
+        "mDNS advertisement active: name='{}', port={quic_port}, type={}, os={}, fp={}",
+        hostname,
+        current_device_type(),
+        current_os(),
+        if fingerprint.is_empty() {
+            "none".to_string()
+        } else {
+            crate::logging::short_fp(fingerprint)
+        }
+    );
+
     *guard = Some(ActiveAdvertisement {
         daemon: mdns,
         fullname,
@@ -129,6 +141,7 @@ pub fn stop() {
     let mut guard = advertiser_lock().lock().unwrap_or_else(|e| e.into_inner());
 
     if let Some(prev) = guard.take() {
+        log::info!("Stopping mDNS advertisement ({})", prev.fullname);
         let _ = prev.daemon.unregister(&prev.fullname);
         let _ = prev.daemon.shutdown();
     }

@@ -3,26 +3,28 @@ use std::process::Command;
 
 #[cfg(target_os = "windows")]
 pub fn reboot() {
+    log::info!("Invoking Windows reboot command");
     if let Err(err) = Command::new("cmd").args(["/C", "shutdown /r"]).output() {
-        eprintln!("Failed to execute Windows reboot command: {err}");
+        log::error!("Failed to execute Windows reboot command: {err}");
     }
 }
 
 #[cfg(target_os = "linux")]
 pub fn reboot() {
+    log::info!("Invoking Linux reboot command");
     match Command::new("systemctl").arg("reboot").output() {
         Ok(out) if out.status.success() => {}
         Ok(out) => {
             let stderr = String::from_utf8_lossy(&out.stderr);
-            eprintln!("systemctl reboot failed ({}): {stderr}", out.status);
+            log::warn!("systemctl reboot failed ({}): {stderr}", out.status);
             if let Err(err) = Command::new("shutdown").args(["-r", "now"]).output() {
-                eprintln!("Failed to execute fallback Linux reboot command: {err}");
+                log::error!("Failed to execute fallback Linux reboot command: {err}");
             }
         }
         Err(err) => {
-            eprintln!("Failed to execute systemctl reboot: {err}");
+            log::warn!("Failed to execute systemctl reboot: {err}");
             if let Err(fallback_err) = Command::new("shutdown").args(["-r", "now"]).output() {
-                eprintln!("Failed to execute fallback Linux reboot command: {fallback_err}");
+                log::error!("Failed to execute fallback Linux reboot command: {fallback_err}");
             }
         }
     }
@@ -30,11 +32,12 @@ pub fn reboot() {
 
 #[cfg(target_os = "macos")]
 pub fn reboot() {
+    log::info!("Invoking macOS reboot command");
     if let Err(err) = Command::new("osascript")
         .args(["-e", "tell app \"System Events\" to restart"])
         .output()
     {
-        eprintln!("Failed to execute macOS reboot command: {err}");
+        log::error!("Failed to execute macOS reboot command: {err}");
     }
 }
 

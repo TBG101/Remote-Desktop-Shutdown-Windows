@@ -6,6 +6,7 @@ import type {
   ClickAction,
   DownloadHistoryEntry,
   KeyModifier,
+  LogSnapshot,
   MediaAction,
   MouseButton,
   RdeskHost,
@@ -186,4 +187,16 @@ export async function pickDirectory(): Promise<string | null> {
   const selected = await open({ multiple: false, directory: true });
   if (!selected) return null;
   return Array.isArray(selected) ? selected[0] ?? null : selected;
+}
+
+export function getRecentLogs(maxLines?: number): Promise<LogSnapshot> {
+  return invoke("get_recent_logs", { maxLines: maxLines ?? null });
+}
+
+export function clearLogs(): Promise<void> {
+  return invoke("clear_logs");
+}
+
+export function openLogFolder(): Promise<void> {
+  return invoke("open_log_folder");
 }

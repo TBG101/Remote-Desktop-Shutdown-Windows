@@ -76,23 +76,40 @@ pub async fn connect_host(
         .parse()
         .map_err(|e| format!("Invalid host address '{address}': {e}"))?;
 
-    let (endpoint, conn) = connect_quic(
+    let fp_short = fingerprint
+        .as_deref()
+        .map(crate::logging::short_fp)
+        .unwrap_or_else(|| "none".to_string());
+
+    let (endpoint, conn) = match connect_quic(
         ip,
         port,
         identity.identity(),
         fingerprint.as_deref(),
         ALPN_CONTROL,
     )
-    .await?;
+    .await
+    {
+        Ok(pair) => pair,
+        Err(err) => {
+            log::warn!("Failed to connect control session to {ip}:{port} (fp={fp_short}): {err}");
+            return Err(err);
+        }
+    };
 
     let mut guard = state.connection.lock().await;
     if let Some(prev) = guard.take() {
+        log::debug!(
+            "Closing previous control session ({}) before reconnecting",
+            prev.conn.remote_address()
+        );
         prev.conn.close(0u32.into(), b"reconnect");
     }
     *guard = Some(RemoteConnection {
         _endpoint: endpoint,
         conn,
     });
+    log::info!("Connected control session to {ip}:{port} (fp={fp_short})");
     Ok(())
 }
 
@@ -100,6 +117,10 @@ pub async fn connect_host(
 pub async fn disconnect_host(state: State<'_, RemoteState>) -> Result<(), String> {
     let mut guard = state.connection.lock().await;
     if let Some(prev) = guard.take() {
+        log::info!(
+            "Disconnecting control session from {}",
+            prev.conn.remote_address()
+        );
         prev.conn.close(0u32.into(), b"disconnect");
     }
     Ok(())
@@ -193,6 +214,7 @@ pub async fn send_key_event(
 
 #[tauri::command]
 pub async fn send_shutdown(state: State<'_, RemoteState>) -> Result<(), String> {
+    log::info!("Sending remote shutdown command");
     state
         .send_reliable(payload::encode_empty(Command::Shutdown))
         .await
@@ -200,6 +222,7 @@ pub async fn send_shutdown(state: State<'_, RemoteState>) -> Result<(), String> 
 
 #[tauri::command]
 pub async fn send_reboot(state: State<'_, RemoteState>) -> Result<(), String> {
+    log::info!("Sending remote reboot command");
     state
         .send_reliable(payload::encode_empty(Command::Reboot))
         .await

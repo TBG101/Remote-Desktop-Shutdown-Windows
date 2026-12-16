@@ -39,6 +39,7 @@ import type { SwipeDirection } from "../components/device/touchpadGestures";
 import { TransferProgressDialog } from "../components/device/TransferProgressDialog";
 import { UploadOnlyPanel } from "../components/device/UploadOnlyPanel";
 import { useSettings } from "../context/SettingsContext";
+import { logger } from "../utils/logger";
 
 const SENTINEL = "\u200B";
 
@@ -65,7 +66,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
   useEffect(() => {
     if (!isMobileHost) {
       connectHost(host.address, host.port, host.fingerprint).catch((err) => {
-        console.error("Failed to connect host:", err);
+        logger.error("device", `Failed to connect host ${host.address}:${host.port}`, err);
       });
     }
 
@@ -79,7 +80,9 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
     return () => {
       unlisten?.();
       if (!isMobileHost) {
-        disconnectHost().catch(() => {});
+        disconnectHost().catch((err) => {
+          logger.warn("device", "Failed to disconnect host", err);
+        });
       }
     };
   }, [host.address, host.port, host.fingerprint, isMobileHost]);
@@ -123,7 +126,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
     (key: RemoteKey) => {
       const modifiers = Array.from(activeModifiers);
       sendKeyEvent(key, { modifiers }).catch((err) =>
-        console.error("Key event failed:", err)
+        logger.error("device", "Key event failed", err)
       );
       if (modifiers.length > 0) {
         setActiveModifiers(new Set());
@@ -155,19 +158,19 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
         sendKeyEvent(RemoteKey.Char, {
           char: typed,
           modifiers,
-        }).catch((err) => console.error("Modified key failed:", err));
+        }).catch((err) => logger.error("device", "Modified key failed", err));
         setActiveModifiers(new Set());
       } else {
         const parts = typed.split("\n");
         parts.forEach((part, idx) => {
           if (part.length > 0) {
             sendKeyText(part).catch((err) =>
-              console.error("Key text failed:", err)
+              logger.error("device", "Key text failed", err)
             );
           }
           if (idx < parts.length - 1) {
             sendKeyEvent(RemoteKey.Return).catch((err) =>
-              console.error("Return key failed:", err)
+              logger.error("device", "Return key failed", err)
             );
           }
         });
@@ -184,6 +187,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
       if (paths.length === 0) return;
       await sendFiles(host, paths);
     } catch (err) {
+      logger.error("transfer", "File transfer failed", err);
       const message = err instanceof Error ? err.message : String(err);
       setTransferProgress({
         status: "error",
@@ -202,15 +206,15 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
       if (direction === "up") {
         if (host.os === "macos") {
           sendKeyEvent(RemoteKey.Up, { modifiers: [KeyModifier.Ctrl] }).catch(
-            (err) => console.error("Swipe up failed:", err)
+            (err) => logger.error("device", "Swipe up failed", err)
           );
         } else if (host.os === "linux") {
           sendKeyEvent(RemoteKey.Meta).catch((err) =>
-            console.error("Swipe up failed:", err)
+            logger.error("device", "Swipe up failed", err)
           );
         } else {
           sendKeyEvent(RemoteKey.Tab, { modifiers: [KeyModifier.Meta] }).catch(
-            (err) => console.error("Swipe up failed:", err)
+            (err) => logger.error("device", "Swipe up failed", err)
           );
         }
         return;
@@ -219,13 +223,13 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
       if (direction === "down") {
         if (host.os === "macos") {
           sendKeyEvent(RemoteKey.F11).catch((err) =>
-            console.error("Swipe down failed:", err)
+            logger.error("device", "Swipe down failed", err)
           );
         } else {
           sendKeyEvent(RemoteKey.Char, {
             char: "d",
             modifiers: [KeyModifier.Meta],
-          }).catch((err) => console.error("Swipe down failed:", err));
+          }).catch((err) => logger.error("device", "Swipe down failed", err));
         }
         return;
       }
@@ -239,7 +243,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
             : [KeyModifier.Ctrl, KeyModifier.Meta];
 
       sendKeyEvent(key, { modifiers }).catch((err) =>
-        console.error("Swipe horizontal failed:", err)
+        logger.error("device", "Swipe horizontal failed", err)
       );
     },
     [host.os]
@@ -260,7 +264,9 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
           if (settings.confirmPowerActions) {
             setConfirmKind("reboot");
           } else {
-            sendReboot().catch((err) => console.error("Reboot failed:", err));
+            sendReboot().catch((err) =>
+              logger.error("device", "Reboot failed", err)
+            );
           }
         }}
         onShutdown={() => {
@@ -268,7 +274,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
             setConfirmKind("shutdown");
           } else {
             sendShutdown().catch((err) =>
-              console.error("Shutdown failed:", err)
+              logger.error("device", "Shutdown failed", err)
             );
           }
         }}
@@ -285,12 +291,12 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
           <MediaControlBar
             onMedia={(action: MediaAction) =>
               sendMedia(action).catch((err) =>
-                console.error("Media failed:", err)
+                logger.error("device", "Media control failed", err)
               )
             }
             onVolume={(action: VolumeAction) =>
               sendVolume(action).catch((err) =>
-                console.error("Volume failed:", err)
+                logger.error("device", "Volume control failed", err)
               )
             }
           />
@@ -299,42 +305,42 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
             <Touchpad
               onMove={(dx, dy) =>
                 sendMouseMove(dx, dy).catch((err) =>
-                  console.error("Move failed:", err)
+                  logger.errorThrottled("mouse-move", "device", "Mouse move failed", err)
                 )
               }
               onLeftClick={() =>
                 sendMouseClick(MouseButton.Left, ClickAction.Click).catch(
-                  (err) => console.error("Left click failed:", err)
+                  (err) => logger.error("device", "Left click failed", err)
                 )
               }
               onRightClick={() =>
                 sendMouseClick(MouseButton.Right, ClickAction.Click).catch(
-                  (err) => console.error("Right click failed:", err)
+                  (err) => logger.error("device", "Right click failed", err)
                 )
               }
               onMiddleClick={() =>
                 sendMouseClick(MouseButton.Middle, ClickAction.Click).catch(
-                  (err) => console.error("Middle click failed:", err)
+                  (err) => logger.error("device", "Middle click failed", err)
                 )
               }
               onLeftDown={() =>
                 sendMouseClick(MouseButton.Left, ClickAction.Press).catch(
-                  (err) => console.error("Left press failed:", err)
+                  (err) => logger.error("device", "Left press failed", err)
                 )
               }
               onLeftUp={() =>
                 sendMouseClick(MouseButton.Left, ClickAction.Release).catch(
-                  (err) => console.error("Left release failed:", err)
+                  (err) => logger.error("device", "Left release failed", err)
                 )
               }
               onScroll={(amount, axis) =>
                 sendMouseScroll(amount, axis).catch((err) =>
-                  console.error("Scroll failed:", err)
+                  logger.errorThrottled("mouse-scroll", "device", "Mouse scroll failed", err)
                 )
               }
               onZoom={(delta) =>
                 sendMouseZoom(delta).catch((err) =>
-                  console.error("Zoom failed:", err)
+                  logger.errorThrottled("mouse-zoom", "device", "Mouse zoom failed", err)
                 )
               }
               onThreeFingerSwipe={handleThreeFingerSwipe}
@@ -343,7 +349,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
               <ScrollStrip
                 onScroll={(amount, axis) =>
                   sendMouseScroll(amount, axis).catch((err) =>
-                    console.error("Scroll failed:", err)
+                    logger.errorThrottled("mouse-scroll", "device", "Scroll strip failed", err)
                   )
                 }
               />
@@ -416,7 +422,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
             onConfirm={() => {
               setConfirmKind(null);
               sendShutdown().catch((err) =>
-                console.error("Shutdown failed:", err)
+                logger.error("device", "Shutdown failed", err)
               );
             }}
           />
@@ -432,7 +438,7 @@ export function DeviceScreen({ host, onBack }: DeviceScreenProps) {
             onConfirm={() => {
               setConfirmKind(null);
               sendReboot().catch((err) =>
-                console.error("Reboot failed:", err)
+                logger.error("device", "Reboot failed", err)
               );
             }}
           />

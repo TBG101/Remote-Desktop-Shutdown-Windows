@@ -12,16 +12,21 @@ use crate::settings::SettingsStore;
 
 pub fn handle_command(data: &[u8], settings: &SettingsStore) -> io::Result<()> {
     let Some((&command_id, payload)) = data.split_first() else {
+        log::debug!("Ignoring empty control packet");
         return Ok(());
     };
 
-    _ = match Command::try_from(command_id) {
-        Ok(cmd) => dispatch(cmd, payload, settings),
-        Err(_unknown) => {
-            // TODO: Add Logging
-            Ok(())
+    match Command::try_from(command_id) {
+        Ok(cmd) => {
+            if let Err(err) = dispatch(cmd, payload, settings) {
+                log::warn!("Failed to dispatch control command {cmd:?}: {err}");
+                return Err(err);
+            }
         }
-    };
+        Err(unknown) => {
+            log::warn!("Ignoring unknown control command id: 0x{unknown:02X}");
+        }
+    }
 
     Ok(())
 }
@@ -33,14 +38,18 @@ fn dispatch(cmd: Command, payload: &[u8], settings: &SettingsStore) -> io::Resul
     match cmd {
         Command::Shutdown | Command::ShutdownAll => {
             if !cfg.allow_remote_power {
+                log::warn!("Rejected remote shutdown command (allow_remote_power=false)");
                 return Ok(());
             }
+            log::info!("Executing remote shutdown command");
             commands::shutdown::shutdown()
         }
         Command::Reboot => {
             if !cfg.allow_remote_power {
+                log::warn!("Rejected remote reboot command (allow_remote_power=false)");
                 return Ok(());
             }
+            log::info!("Executing remote reboot command");
             commands::reboot::reboot()
         }
 
@@ -53,6 +62,7 @@ fn dispatch(cmd: Command, payload: &[u8], settings: &SettingsStore) -> io::Resul
         }
         Command::MouseClick => {
             if !cfg.allow_remote_input {
+                log::debug!("Ignored remote mouse click (allow_remote_input=false)");
                 return Ok(());
             }
             let p: MouseClick = payload::decode(payload)?;
@@ -75,6 +85,7 @@ fn dispatch(cmd: Command, payload: &[u8], settings: &SettingsStore) -> io::Resul
         }
         Command::Volume => {
             if !cfg.allow_remote_input {
+                log::debug!("Ignored remote volume control (allow_remote_input=false)");
                 return Ok(());
             }
             let p: VolumeControl = payload::decode(payload)?;
@@ -82,6 +93,7 @@ fn dispatch(cmd: Command, payload: &[u8], settings: &SettingsStore) -> io::Resul
         }
         Command::Media => {
             if !cfg.allow_remote_input {
+                log::debug!("Ignored remote media control (allow_remote_input=false)");
                 return Ok(());
             }
             let p: MediaControl = payload::decode(payload)?;
@@ -89,6 +101,7 @@ fn dispatch(cmd: Command, payload: &[u8], settings: &SettingsStore) -> io::Resul
         }
         Command::KeyText => {
             if !cfg.allow_remote_input {
+                log::debug!("Ignored remote key text (allow_remote_input=false)");
                 return Ok(());
             }
             let p: KeyText = payload::decode(payload)?;
@@ -96,6 +109,7 @@ fn dispatch(cmd: Command, payload: &[u8], settings: &SettingsStore) -> io::Resul
         }
         Command::KeyEvent => {
             if !cfg.allow_remote_input {
+                log::debug!("Ignored remote key event (allow_remote_input=false)");
                 return Ok(());
             }
             let mut p: KeyEvent = payload::decode(payload)?;
