@@ -69,7 +69,7 @@ pub async fn handle_h3_connection(
         match h3::server::Connection::new(h3_quinn::Connection::new(conn)).await {
             Ok(c) => c,
             Err(err) => {
-                eprintln!("HTTP/3 handshake failed: {err}");
+                log::warn!("HTTP/3 handshake failed from {}: {err}", peer.address);
                 return;
             }
         };
@@ -83,7 +83,10 @@ pub async fn handle_h3_connection(
                     let (req, stream) = match resolver.resolve_request().await {
                         Ok(pair) => pair,
                         Err(err) => {
-                            eprintln!("Failed to resolve HTTP/3 request: {err}");
+                            log::warn!(
+                                "Failed to resolve HTTP/3 request from {}: {err}",
+                                peer.address
+                            );
                             return;
                         }
                     };
@@ -92,7 +95,7 @@ pub async fn handle_h3_connection(
             }
             Ok(None) => break,
             Err(err) => {
-                eprintln!("HTTP/3 accept error: {err}");
+                log::warn!("HTTP/3 accept error from {}: {err}", peer.address);
                 break;
             }
         }
@@ -141,6 +144,12 @@ async fn handle_request(
     peer: &PeerInfo,
 ) {
     if req.method() != Method::POST {
+        log::debug!(
+            "Rejected HTTP/3 {} {} from {}",
+            req.method(),
+            req.uri().path(),
+            peer.address
+        );
         send_text_response(
             &mut stream,
             StatusCode::METHOD_NOT_ALLOWED,
@@ -155,7 +164,7 @@ async fn handle_request(
 
     match path {
         "/api/transfer/prepare-upload" => {
-            handle_prepare_upload(&mut stream, ctx).await;
+            handle_prepare_upload(&mut stream, ctx, peer).await;
         }
         "/api/transfer/upload" => {
             let params = parse_query(query_str);
@@ -163,17 +172,23 @@ async fn handle_request(
         }
         "/api/transfer/cancel" => {
             let params = parse_query(query_str);
-            handle_cancel(&mut stream, &ctx.store, &params).await;
+            handle_cancel(&mut stream, &ctx.store, &params, peer).await;
         }
         _ => {
+            log::debug!("Unknown HTTP/3 path '{}' from {}", path, peer.address);
             send_text_response(&mut stream, StatusCode::NOT_FOUND, "Not Found").await;
         }
     }
 }
 
-async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext) {
+async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext, peer: &PeerInfo) {
     let dest_dir = ctx.settings.resolve_download_dir(&ctx.default_dest_dir);
-    let _ = tokio::fs::create_dir_all(&dest_dir).await;
+    if let Err(err) = tokio::fs::create_dir_all(&dest_dir).await {
+        log::warn!(
+            "Failed to ensure download directory '{}': {err}",
+            dest_dir.display()
+        );
+    }
 
     let mut body = Vec::new();
     loop {
@@ -182,6 +197,10 @@ async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext) {
                 while chunk.has_remaining() {
                     let bytes = chunk.chunk();
                     if body.len() + bytes.len() > MAX_PREPARE_BODY_BYTES {
+                        log::warn!(
+                            "Rejected oversized prepare-upload body from {}",
+                            peer.address
+                        );
                         send_text_response(stream, StatusCode::BAD_REQUEST, "Invalid request body")
                             .await;
                         return;
@@ -192,7 +211,11 @@ async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext) {
                 }
             }
             Ok(None) => break,
-            Err(_) => {
+            Err(err) => {
+                log::warn!(
+                    "Failed reading prepare-upload body from {}: {err}",
+                    peer.address
+                );
                 send_text_response(stream, StatusCode::BAD_REQUEST, "Invalid request body").await;
                 return;
             }
@@ -201,21 +224,28 @@ async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext) {
 
     let parsed: PrepareUploadRequest = match serde_json::from_slice(&body) {
         Ok(req) => req,
-        Err(_) => {
+        Err(err) => {
+            log::warn!("Invalid prepare-upload JSON from {}: {err}", peer.address);
             send_text_response(stream, StatusCode::BAD_REQUEST, "Invalid JSON").await;
             return;
         }
     };
 
     if parsed.files.is_empty() {
+        log::warn!(
+            "Rejected empty prepare-upload request from {}",
+            peer.address
+        );
         send_text_response(stream, StatusCode::BAD_REQUEST, "No files specified").await;
         return;
     }
 
+    let file_count = parsed.files.len();
     let response_payload = ctx.store.create_session(&dest_dir, parsed);
     let json = match serde_json::to_string(&response_payload) {
         Ok(j) => j,
-        Err(_) => {
+        Err(err) => {
+            log::error!("Failed to serialize prepare-upload response: {err}");
             send_text_response(
                 stream,
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -226,6 +256,17 @@ async fn handle_prepare_upload(stream: &mut H3Stream, ctx: &TransferContext) {
         }
     };
 
+    let peer_fp = peer
+        .fingerprint
+        .as_deref()
+        .map(crate::logging::short_fp)
+        .unwrap_or_else(|| "none".to_string());
+    log::info!(
+        "Prepared incoming transfer session {} from {} (fp={peer_fp}, files={file_count}, dest={})",
+        response_payload.session_id,
+        peer.address,
+        dest_dir.display()
+    );
     send_json_response(stream, StatusCode::OK, json).await;
 }
 
@@ -240,6 +281,7 @@ async fn handle_upload(
         params.get("fileId"),
         params.get("token"),
     ) else {
+        log::warn!("Upload request missing parameters from {}", peer.address);
         send_text_response(stream, StatusCode::BAD_REQUEST, "Missing parameters").await;
         return;
     };
@@ -254,18 +296,34 @@ async fn handle_upload(
     } = match ctx.store.validate_and_get_file(session_id, file_id, token) {
         Ok(v) => v,
         Err(TransferError::SessionNotFound | TransferError::FileNotFound) => {
+            log::warn!(
+                "Upload rejected from {}: session '{session_id}' or file '{file_id}' not found",
+                peer.address
+            );
             send_text_response(stream, StatusCode::NOT_FOUND, "Not Found").await;
             return;
         }
         Err(TransferError::InvalidToken) => {
+            log::warn!(
+                "Upload rejected from {}: invalid token for session '{session_id}', file '{file_id}'",
+                peer.address
+            );
             send_text_response(stream, StatusCode::FORBIDDEN, "Forbidden").await;
             return;
         }
         Err(TransferError::SessionCanceled) => {
+            log::debug!(
+                "Upload rejected from {}: session '{session_id}' already canceled",
+                peer.address
+            );
             send_text_response(stream, StatusCode::CONFLICT, "Canceled").await;
             return;
         }
         Err(TransferError::AlreadyCompleted) => {
+            log::warn!(
+                "Upload rejected from {}: file '{file_id}' in session '{session_id}' already completed",
+                peer.address
+            );
             send_text_response(stream, StatusCode::CONFLICT, "Already uploaded").await;
             return;
         }
@@ -273,7 +331,11 @@ async fn handle_upload(
 
     let file = match tokio::fs::File::create(&temp_path).await {
         Ok(f) => f,
-        Err(_) => {
+        Err(err) => {
+            log::error!(
+                "Failed to create temp upload file '{}': {err}",
+                temp_path.display()
+            );
             send_text_response(
                 stream,
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -291,6 +353,7 @@ async fn handle_upload(
         if session.is_canceled() {
             drop(writer);
             let _ = tokio::fs::remove_file(&temp_path).await;
+            log::info!("Aborted incoming upload '{safe_name}' (session {session_id} canceled)");
             send_text_response(stream, StatusCode::CONFLICT, "Canceled").await;
             return;
         }
@@ -299,9 +362,10 @@ async fn handle_upload(
             Ok(Some(mut chunk)) => {
                 while chunk.has_remaining() {
                     let bytes = chunk.chunk();
-                    if writer.write_all(bytes).await.is_err() {
+                    if let Err(err) = writer.write_all(bytes).await {
                         drop(writer);
                         let _ = tokio::fs::remove_file(&temp_path).await;
+                        log::error!("Failed writing upload chunk for '{safe_name}': {err}");
                         send_text_response(
                             stream,
                             StatusCode::INTERNAL_SERVER_ERROR,
@@ -316,18 +380,23 @@ async fn handle_upload(
                 }
             }
             Ok(None) => break,
-            Err(_) => {
+            Err(err) => {
                 drop(writer);
                 let _ = tokio::fs::remove_file(&temp_path).await;
+                log::warn!(
+                    "Upload stream read failed for '{safe_name}' from {}: {err}",
+                    peer.address
+                );
                 send_text_response(stream, StatusCode::BAD_REQUEST, "Read failed").await;
                 return;
             }
         }
     }
 
-    if writer.flush().await.is_err() {
+    if let Err(err) = writer.flush().await {
         drop(writer);
         let _ = tokio::fs::remove_file(&temp_path).await;
+        log::error!("Failed flushing upload file '{safe_name}': {err}");
         send_text_response(stream, StatusCode::INTERNAL_SERVER_ERROR, "Flush failed").await;
         return;
     }
@@ -335,6 +404,9 @@ async fn handle_upload(
 
     if session.is_canceled() {
         let _ = tokio::fs::remove_file(&temp_path).await;
+        log::info!(
+            "Aborted incoming upload '{safe_name}' after flush (session {session_id} canceled)"
+        );
         send_text_response(stream, StatusCode::CONFLICT, "Canceled").await;
         return;
     }
@@ -355,7 +427,14 @@ async fn handle_upload(
 
     let saved_path = match finalize_result {
         Ok(Ok(path)) => path,
-        _ => {
+        Ok(Err(err)) => {
+            log::error!("Failed to finalize upload '{safe_name}': {err}");
+            let _ = tokio::fs::remove_file(&temp_path).await;
+            send_text_response(stream, StatusCode::INTERNAL_SERVER_ERROR, "Finalize failed").await;
+            return;
+        }
+        Err(err) => {
+            log::error!("Finalize task panicked for '{safe_name}': {err}");
             let _ = tokio::fs::remove_file(&temp_path).await;
             send_text_response(stream, StatusCode::INTERNAL_SERVER_ERROR, "Finalize failed").await;
             return;
@@ -363,6 +442,16 @@ async fn handle_upload(
     };
 
     ctx.store.mark_completed(session_id, file_id);
+
+    let peer_fp = peer
+        .fingerprint
+        .as_deref()
+        .map(crate::logging::short_fp)
+        .unwrap_or_else(|| "none".to_string());
+    log::info!(
+        "Received file '{safe_name}' ({bytes_received} bytes) from {} (fp={peer_fp}, session={session_id})",
+        peer.address
+    );
 
     if ctx.settings.get().record_download_history {
         let entry = DownloadHistoryEntry::new(
@@ -380,7 +469,7 @@ async fn handle_upload(
                 }
             }
             Err(err) => {
-                eprintln!("Failed to record download history: {err}");
+                log::warn!("Failed to record download history: {err}");
             }
         }
     }
@@ -404,8 +493,8 @@ fn finalize_upload(
                 return Ok(None);
             }
             Err(err) => {
-                eprintln!(
-                    "Failed to publish to Android public Downloads ({err}); falling back to app downloads"
+                log::warn!(
+                    "Failed to publish '{safe_name}' to Android public Downloads ({err}); falling back to app downloads"
                 );
             }
         }
@@ -422,15 +511,25 @@ async fn handle_cancel(
     stream: &mut H3Stream,
     store: &SessionStore,
     params: &HashMap<String, String>,
+    peer: &PeerInfo,
 ) {
     let Some(session_id) = params.get("sessionId") else {
+        log::warn!("Cancel request missing sessionId from {}", peer.address);
         send_text_response(stream, StatusCode::BAD_REQUEST, "Missing sessionId").await;
         return;
     };
 
     if store.cancel_session(session_id) {
+        log::info!(
+            "Canceled transfer session {session_id} (requested by {})",
+            peer.address
+        );
         send_text_response(stream, StatusCode::OK, "").await;
     } else {
+        log::debug!(
+            "Cancel requested for unknown session {session_id} by {}",
+            peer.address
+        );
         send_text_response(stream, StatusCode::NOT_FOUND, "Session not found").await;
     }
 }

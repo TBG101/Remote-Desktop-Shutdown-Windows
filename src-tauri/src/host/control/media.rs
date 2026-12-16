@@ -15,5 +15,11 @@ pub fn control_media(playload: MediaControl) {
         MediaAction::STOP => enigo::Key::MediaStop,
     };
 
-    let _ = enigo.lock().unwrap().key(action, enigo::Direction::Click);
+    if let Err(err) = enigo
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .key(action, enigo::Direction::Click)
+    {
+        log::warn!("Failed to send media key {action:?}: {err}");
+    }
 }

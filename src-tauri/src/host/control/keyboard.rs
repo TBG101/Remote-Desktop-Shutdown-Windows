@@ -10,12 +10,18 @@ pub fn type_text(payload: KeyText) {
         return;
     }
 
-    let mut enigo = get_enigo().lock().unwrap();
-    let _ = enigo.text(&payload.text);
+    let mut enigo = get_enigo().lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(err) = enigo.text(&payload.text) {
+        log::warn!(
+            "Failed to type remote text (len={}): {err}",
+            payload.text.len()
+        );
+    }
 }
 
 pub fn send_key_event(payload: KeyEvent) {
     let Some(key) = to_enigo_key(payload.key, payload.char.as_deref()) else {
+        log::debug!("Ignoring unmapped remote key: {:?}", payload.key);
         return;
     };
 
@@ -25,7 +31,7 @@ pub fn send_key_event(payload: KeyEvent) {
         ClickAction::Release => Direction::Release,
     };
 
-    let mut enigo = get_enigo().lock().unwrap();
+    let mut enigo = get_enigo().lock().unwrap_or_else(|e| e.into_inner());
 
     // NOTE (UDP trade-off): Commands arrive over connectionless UDP, which does
     // not guarantee delivery or ordering. Typing bursts can drop or reorder
@@ -35,16 +41,27 @@ pub fn send_key_event(payload: KeyEvent) {
     // stuck modifier keys on Windows.
     if direction == Direction::Click && !payload.modifiers.is_empty() {
         for modifier in &payload.modifiers {
-            let _ = enigo.key(modifier_to_enigo(*modifier), Direction::Press);
+            if let Err(err) = enigo.key(modifier_to_enigo(*modifier), Direction::Press) {
+                log::warn!("Failed to press modifier {modifier:?}: {err}");
+            }
         }
-        let _ = enigo.key(key, Direction::Click);
+        if let Err(err) = enigo.key(key, Direction::Click) {
+            log::warn!("Failed to click modified key {:?}: {err}", payload.key);
+        }
         for modifier in payload.modifiers.iter().rev() {
-            let _ = enigo.key(modifier_to_enigo(*modifier), Direction::Release);
+            if let Err(err) = enigo.key(modifier_to_enigo(*modifier), Direction::Release) {
+                log::warn!("Failed to release modifier {modifier:?}: {err}");
+            }
         }
         return;
     }
 
-    let _ = enigo.key(key, direction);
+    if let Err(err) = enigo.key(key, direction) {
+        log::warn!(
+            "Failed to send key event {:?} ({direction:?}): {err}",
+            payload.key
+        );
+    }
 }
 
 fn modifier_to_enigo(modifier: KeyModifier) -> Key {

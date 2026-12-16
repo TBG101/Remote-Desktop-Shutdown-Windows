@@ -3,11 +3,16 @@ import {
   Check,
   ChevronLeft,
   Copy,
+  FileText,
   FolderOpen,
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { clearDownloadHistory, pickDirectory } from "../api/tauri";
+import {
+  clearDownloadHistory,
+  openLogFolder,
+  pickDirectory,
+} from "../api/tauri";
 import { ConfirmDialog } from "../components/device/ConfirmDialog";
 import {
   SettingsActionRow,
@@ -19,12 +24,16 @@ import { useSettings } from "../context/SettingsContext";
 
 interface SettingsScreenProps {
   onBack: () => void;
+  onOpenLogs: () => void;
 }
 
 const ICON_BTN_BASE =
   "inline-flex h-[46px] w-[46px] shrink-0 cursor-pointer items-center justify-center rounded-[14px] transition duration-150 active:scale-[0.97]";
 
-export function SettingsScreen({ onBack }: SettingsScreenProps) {
+export function SettingsScreen({
+  onBack,
+  onOpenLogs,
+}: SettingsScreenProps) {
   const {
     settings,
     runtimeInfo,
@@ -77,6 +86,15 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
       window.setTimeout(() => setCopiedFingerprint(false), 1600);
     } catch {
       setActionError("Could not copy fingerprint to clipboard");
+    }
+  };
+
+  const handleOpenLogFolder = async () => {
+    setActionError(null);
+    try {
+      await openLogFolder();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -403,6 +421,43 @@ export function SettingsScreen({ onBack }: SettingsScreenProps) {
                       </>
                     )}
                   </button>
+                }
+              />
+            </SettingsSection>
+
+            <SettingsSection title="Diagnostics & Logs">
+              <SettingsToggleRow
+                title="Verbose logging"
+                description="Record detailed network, discovery, and transfer debug events"
+                checked={settings.verboseLogging}
+                onChange={(verboseLogging) =>
+                  void patchSettings({ verboseLogging })
+                }
+              />
+              <SettingsActionRow
+                title="Application logs"
+                subtitle="Inspect recent logs or copy them for troubleshooting"
+                actions={
+                  <>
+                    {isDesktop && (
+                      <button
+                        type="button"
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-surface-high px-3 text-xs font-semibold text-text-primary transition hover:bg-[#2b2b31] active:scale-[0.95]"
+                        onClick={handleOpenLogFolder}
+                      >
+                        <FolderOpen size={14} />
+                        <span>Folder</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl bg-surface-high px-3 text-xs font-semibold text-text-primary transition hover:bg-[#2b2b31] active:scale-[0.95]"
+                      onClick={onOpenLogs}
+                    >
+                      <FileText size={14} />
+                      <span>View</span>
+                    </button>
+                  </>
                 }
               />
             </SettingsSection>

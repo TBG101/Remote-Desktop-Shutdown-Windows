@@ -10,6 +10,7 @@ import { DeviceCard } from "../components/home/DeviceCard";
 import { DiscoveryError } from "../components/home/DiscoveryError";
 import { HomeHeader } from "../components/home/HomeHeader";
 import { SearchingState } from "../components/home/SearchingState";
+import { logger } from "../utils/logger";
 
 interface HomeScreenProps {
   isVisible: boolean;
@@ -35,7 +36,8 @@ export function HomeScreen({
       await startDiscovery();
       const initial = await getHosts();
       setHosts(initial);
-    } catch {
+    } catch (err) {
+      logger.warn("discovery", "Failed to start LAN discovery", err);
       setHasError(true);
     }
   }, []);
@@ -55,7 +57,9 @@ export function HomeScreen({
       .then((fp) => {
         if (fp) setOwnFingerprint(fp);
       })
-      .catch(() => {});
+      .catch((err) => {
+        logger.warn("home", "Failed to load device fingerprint", err);
+      });
 
     return () => {
       unlisten?.();

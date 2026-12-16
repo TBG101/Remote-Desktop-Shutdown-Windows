@@ -102,10 +102,16 @@ pub fn load_or_create_identity(app_data_dir: &Path) -> Result<DeviceIdentity, St
             .ok()
             .and_then(|raw| serde_json::from_str::<DeviceIdentity>(&raw).ok())
         {
-            Some(identity) if validate_identity(&identity) => return Ok(identity),
+            Some(identity) if validate_identity(&identity) => {
+                log::debug!(
+                    "Loaded device identity (fp={})",
+                    crate::logging::short_fp(&identity.fingerprint)
+                );
+                return Ok(identity);
+            }
             _ => {
-                eprintln!(
-                    "Warning: existing device identity at {} is invalid or corrupted; regenerating.",
+                log::warn!(
+                    "Existing device identity at {} is invalid or corrupted; regenerating",
                     path.display()
                 );
             }
@@ -114,6 +120,10 @@ pub fn load_or_create_identity(app_data_dir: &Path) -> Result<DeviceIdentity, St
 
     let identity = generate_identity()?;
     persist_identity(app_data_dir, &identity)?;
+    log::info!(
+        "Generated new device identity (fp={})",
+        crate::logging::short_fp(&identity.fingerprint)
+    );
     Ok(identity)
 }
 

@@ -110,6 +110,7 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
         _now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         if end_entity.as_ref().is_empty() {
+            log::warn!("Server presented an empty TLS certificate");
             return Err(rejected(
                 "Server presented an empty certificate".to_string(),
             ));
@@ -118,6 +119,11 @@ impl ServerCertVerifier for PinnedServerCertVerifier {
         let actual = fingerprint_from_cert_der(end_entity.as_ref());
         if let Some(expected) = &self.expected_fingerprint {
             if &actual != expected {
+                log::warn!(
+                    "Server certificate fingerprint mismatch: expected={}, actual={}",
+                    crate::logging::short_fp(expected),
+                    crate::logging::short_fp(&actual)
+                );
                 return Err(rejected(format!(
                     "Server certificate fingerprint mismatch: expected {expected}, got {actual}"
                 )));
@@ -193,6 +199,7 @@ impl ClientCertVerifier for PeerClientCertVerifier {
         _now: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
         if end_entity.as_ref().is_empty() {
+            log::warn!("Client presented an empty TLS certificate");
             return Err(rejected(
                 "Client presented an empty certificate".to_string(),
             ));
@@ -322,14 +329,23 @@ pub async fn connect_quic(
     .map_err(|e| format!("Failed to create client QUIC endpoint: {e}"))?;
 
     let target = SocketAddr::new(ip, port);
+    let alpn_str = String::from_utf8_lossy(alpn);
+    log::debug!(
+        "Initiating QUIC mTLS connection to {target} (alpn={alpn_str}, expected_fp={})",
+        expected_fingerprint
+            .map(crate::logging::short_fp)
+            .unwrap_or_else(|| "any".to_string())
+    );
     let connecting = endpoint
         .connect_with(client_config, target, QUIC_SNI)
         .map_err(|e| format!("Failed to initiate QUIC connection to {target}: {e}"))?;
 
-    let conn = connecting
-        .await
-        .map_err(|e| format!("QUIC mTLS handshake failed with {target}: {e}"))?;
+    let conn = connecting.await.map_err(|e| {
+        log::warn!("QUIC mTLS handshake failed with {target} (alpn={alpn_str}): {e}");
+        format!("QUIC mTLS handshake failed with {target}: {e}")
+    })?;
 
+    log::debug!("QUIC mTLS connected to {target} (alpn={alpn_str})");
     Ok((endpoint, conn))
 }
 

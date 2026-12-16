@@ -4,9 +4,10 @@ import { SettingsProvider } from "./context/SettingsContext";
 import { DeviceScreen } from "./screens/DeviceScreen";
 import { DownloadHistoryScreen } from "./screens/DownloadHistoryScreen";
 import { HomeScreen } from "./screens/HomeScreen";
+import { LogsScreen } from "./screens/LogsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 
-type OverlayScreen = "history" | "settings" | null;
+type OverlayScreen = "history" | "settings" | "logs" | null;
 
 export function App() {
   const [selectedHost, setSelectedHost] = useState<RdeskHost | null>(null);
@@ -28,7 +29,13 @@ export function App() {
           <DownloadHistoryScreen onBack={() => setActiveOverlay(null)} />
         )}
         {activeOverlay === "settings" && !selectedHost && (
-          <SettingsScreen onBack={() => setActiveOverlay(null)} />
+          <SettingsScreen
+            onBack={() => setActiveOverlay(null)}
+            onOpenLogs={() => setActiveOverlay("logs")}
+          />
+        )}
+        {activeOverlay === "logs" && !selectedHost && (
+          <LogsScreen onBack={() => setActiveOverlay("settings")} />
         )}
         {selectedHost && (
           <DeviceScreen

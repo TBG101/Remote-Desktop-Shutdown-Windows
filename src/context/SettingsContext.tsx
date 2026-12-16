@@ -19,6 +19,7 @@ import {
   type AppSettings,
   type RuntimeInfo,
 } from "../api/types";
+import { logger } from "../utils/logger";
 
 interface PatchOptions {
   immediate?: boolean;
@@ -65,6 +66,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       })
       .catch((err) => {
         if (!active) return;
+        logger.error("settings", "Failed to load settings or runtime info", err);
         setError(err instanceof Error ? err.message : String(err));
         setLoading(false);
       });
@@ -101,6 +103,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       }
       setError(null);
     } catch (err) {
+      logger.error("settings", "Failed to persist settings", err);
       setError(err instanceof Error ? err.message : String(err));
     }
   }, []);
@@ -153,6 +156,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setSettings(saved);
       setError(null);
     } catch (err) {
+      logger.error("settings", "Failed to reset settings", err);
       setError(err instanceof Error ? err.message : String(err));
     }
   }, []);

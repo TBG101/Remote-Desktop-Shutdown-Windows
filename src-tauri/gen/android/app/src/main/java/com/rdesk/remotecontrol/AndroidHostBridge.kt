@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
 import java.io.File
@@ -14,6 +15,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 
 object AndroidHostBridge {
+    private const val TAG = "AndroidHostBridge"
     private const val SUBFOLDER = "RemoteControl"
 
     @JvmStatic
@@ -26,6 +28,7 @@ object AndroidHostBridge {
         val appContext = context.applicationContext ?: context
         val sourceFile = File(tempFilePath)
         if (!sourceFile.isFile) {
+            Log.w(TAG, "Source temp file does not exist: $tempFilePath")
             return false
         }
 
@@ -80,7 +83,8 @@ object AndroidHostBridge {
             }
             resolver.update(itemUri, publishValues, null, null)
             true
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to save '$fileName' via MediaStore", e)
             itemUri?.let { uri ->
                 try {
                     resolver.delete(uri, null, null)
@@ -102,6 +106,7 @@ object AndroidHostBridge {
             val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val targetDir = File(publicDownloads, SUBFOLDER)
             if (!targetDir.exists() && !targetDir.mkdirs()) {
+                Log.w(TAG, "Failed to create legacy Downloads directory: ${targetDir.absolutePath}")
                 return false
             }
 
@@ -119,7 +124,8 @@ object AndroidHostBridge {
                 null
             )
             true
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to save '$fileName' via legacy Downloads", e)
             false
         }
     }

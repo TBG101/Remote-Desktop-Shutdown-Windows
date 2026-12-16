@@ -14,5 +14,11 @@ pub fn control_volume(payload: VolumeControl) {
         VolumeAction::Mute => enigo::Key::VolumeMute,
     };
 
-    let _ = enigo.lock().unwrap().key(action, enigo::Direction::Click);
+    if let Err(err) = enigo
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .key(action, enigo::Direction::Click)
+    {
+        log::warn!("Failed to send volume key {action:?}: {err}");
+    }
 }

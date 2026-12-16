@@ -204,15 +204,20 @@ pub async fn send_files(
     open_opts.read(true);
 
     for (idx, raw_path) in paths.into_iter().enumerate() {
-        let file_path =
-            FilePath::from_str(&raw_path).map_err(|e| format!("Invalid path '{raw_path}': {e}"))?;
-        let std_file = app
-            .fs()
-            .open(file_path, open_opts.clone())
-            .map_err(|e| format!("Cannot open '{raw_path}': {e}"))?;
+        let file_path = FilePath::from_str(&raw_path).map_err(|e| {
+            log::warn!("Invalid file path '{raw_path}': {e}");
+            format!("Invalid path '{raw_path}': {e}")
+        })?;
+        let std_file = app.fs().open(file_path, open_opts.clone()).map_err(|e| {
+            log::warn!("Cannot open file '{raw_path}' for upload: {e}");
+            format!("Cannot open '{raw_path}': {e}")
+        })?;
         let size = std_file
             .metadata()
-            .map_err(|e| format!("Cannot read metadata for '{raw_path}': {e}"))?
+            .map_err(|e| {
+                log::warn!("Cannot read metadata for '{raw_path}': {e}");
+                format!("Cannot read metadata for '{raw_path}': {e}")
+            })?
             .len();
 
         let (name, file_type) = resolve_file_metadata(&raw_path);
@@ -227,6 +232,16 @@ pub async fn send_files(
     }
 
     let total_files = files.len();
+    let transfer_started = Instant::now();
+    let fp_short = host
+        .fingerprint
+        .as_deref()
+        .map(crate::logging::short_fp)
+        .unwrap_or_else(|| "none".to_string());
+    log::info!(
+        "Starting upload to '{}' ({ip}:{transfer_port}, fp={fp_short}): {total_files} file(s), {total_bytes} bytes",
+        host.name
+    );
     emit_progress(
         &app,
         TransferProgress {
@@ -268,6 +283,7 @@ pub async fn send_files(
         Ok(pair) => pair,
         Err(err) => {
             let msg = format!("Connection failed: {err}");
+            log::error!("Upload connection failed to {ip}:{transfer_port}: {err}");
             emit_error(&app, total_files, 0, total_bytes, &msg);
             return Err(msg);
         }
@@ -278,6 +294,7 @@ pub async fn send_files(
             Ok(pair) => pair,
             Err(err) => {
                 let msg = format!("HTTP/3 setup failed: {err}");
+                log::error!("Upload HTTP/3 setup failed: {err}");
                 emit_error(&app, total_files, 0, total_bytes, &msg);
                 conn.close(0u32.into(), b"h3-init-failed");
                 return Err(msg);
@@ -312,6 +329,7 @@ pub async fn send_files(
         Ok(s) => s,
         Err(err) => {
             let msg = format!("Prepare request failed: {err}");
+            log::error!("{msg}");
             emit_error(&app, total_files, 0, total_bytes, &msg);
             conn.close(0u32.into(), b"prepare-failed");
             driver_task.abort();
@@ -321,6 +339,7 @@ pub async fn send_files(
 
     if let Err(err) = prepare_stream.send_data(Bytes::from(prepare_body)).await {
         let msg = format!("Prepare send failed: {err}");
+        log::error!("{msg}");
         emit_error(&app, total_files, 0, total_bytes, &msg);
         conn.close(0u32.into(), b"prepare-send-failed");
         driver_task.abort();
@@ -328,6 +347,7 @@ pub async fn send_files(
     }
     if let Err(err) = prepare_stream.finish().await {
         let msg = format!("Prepare finish failed: {err}");
+        log::error!("{msg}");
         emit_error(&app, total_files, 0, total_bytes, &msg);
         conn.close(0u32.into(), b"prepare-finish-failed");
         driver_task.abort();
@@ -338,6 +358,7 @@ pub async fn send_files(
         Ok(r) => r,
         Err(err) => {
             let msg = format!("Prepare response failed: {err}");
+            log::error!("{msg}");
             emit_error(&app, total_files, 0, total_bytes, &msg);
             conn.close(0u32.into(), b"prepare-recv-failed");
             driver_task.abort();
@@ -348,6 +369,7 @@ pub async fn send_files(
     let prepare_bytes = match read_h3_response_body(&mut prepare_stream).await {
         Ok(b) => b,
         Err(err) => {
+            log::error!("Prepare response body failed: {err}");
             emit_error(&app, total_files, 0, total_bytes, &err);
             conn.close(0u32.into(), b"prepare-body-failed");
             driver_task.abort();
@@ -359,6 +381,7 @@ pub async fn send_files(
         let status = prepare_res.status();
         let body = String::from_utf8_lossy(&prepare_bytes);
         let msg = format!("Prepare failed ({status}): {body}");
+        log::error!("{msg}");
         emit_error(&app, total_files, 0, total_bytes, &msg);
         conn.close(0u32.into(), b"prepare-status-error");
         driver_task.abort();
@@ -369,6 +392,7 @@ pub async fn send_files(
         Ok(p) => p,
         Err(err) => {
             let msg = format!("Invalid prepare response: {err}");
+            log::error!("{msg}");
             emit_error(&app, total_files, 0, total_bytes, &msg);
             conn.close(0u32.into(), b"prepare-json-error");
             driver_task.abort();
@@ -377,6 +401,10 @@ pub async fn send_files(
     };
 
     let session_id = prepared.session_id.clone();
+    log::info!(
+        "Upload session prepared (session_id={session_id}, files={})",
+        prepared.files.len()
+    );
     state
         .set_active_session(Some(ActiveSession {
             send_request: send_request.clone(),
@@ -389,6 +417,7 @@ pub async fn send_files(
 
     for (file_id, token) in prepared.files {
         if state.canceled.load(Ordering::SeqCst) {
+            log::info!("Upload session {session_id} canceled before next file");
             emit_canceled(
                 &app,
                 total_files,
@@ -433,6 +462,7 @@ pub async fn send_files(
             Ok(s) => s,
             Err(err) => {
                 let msg = format!("Upload failed for '{}': {err}", local.name);
+                log::error!("{msg}");
                 emit_error(&app, total_files, total_sent, total_bytes, &msg);
                 state.set_active_session(None).await;
                 conn.close(0u32.into(), b"upload-start-failed");
@@ -447,6 +477,10 @@ pub async fn send_files(
 
         loop {
             if state.canceled.load(Ordering::SeqCst) {
+                log::info!(
+                    "Upload session {session_id} canceled during '{}'",
+                    local.name
+                );
                 emit_canceled(
                     &app,
                     total_files,
@@ -470,6 +504,10 @@ pub async fn send_files(
                         .await
                     {
                         if state.canceled.load(Ordering::SeqCst) {
+                            log::info!(
+                                "Upload session {session_id} canceled while sending '{}'",
+                                local.name
+                            );
                             emit_canceled(
                                 &app,
                                 total_files,
@@ -485,6 +523,7 @@ pub async fn send_files(
                             return Ok(());
                         }
                         let msg = format!("Upload failed for '{}': {err}", local.name);
+                        log::error!("{msg}");
                         emit_error(&app, total_files, total_sent, total_bytes, &msg);
                         state.set_active_session(None).await;
                         conn.close(0u32.into(), b"upload-write-failed");
@@ -511,6 +550,7 @@ pub async fn send_files(
                 }
                 Err(err) => {
                     let msg = format!("Read failed for '{}': {err}", local.name);
+                    log::error!("{msg}");
                     emit_error(&app, total_files, total_sent, total_bytes, &msg);
                     state.set_active_session(None).await;
                     conn.close(0u32.into(), b"file-read-failed");
@@ -522,6 +562,7 @@ pub async fn send_files(
 
         if let Err(err) = upload_stream.finish().await {
             let msg = format!("Upload finish failed for '{}': {err}", local.name);
+            log::error!("{msg}");
             emit_error(&app, total_files, total_sent, total_bytes, &msg);
             state.set_active_session(None).await;
             conn.close(0u32.into(), b"upload-finish-failed");
@@ -533,6 +574,10 @@ pub async fn send_files(
             Ok(r) => r,
             Err(err) => {
                 if state.canceled.load(Ordering::SeqCst) {
+                    log::info!(
+                        "Upload session {session_id} canceled awaiting response for '{}'",
+                        local.name
+                    );
                     emit_canceled(
                         &app,
                         total_files,
@@ -548,6 +593,7 @@ pub async fn send_files(
                     return Ok(());
                 }
                 let msg = format!("Upload failed for '{}': {err}", local.name);
+                log::error!("{msg}");
                 emit_error(&app, total_files, total_sent, total_bytes, &msg);
                 state.set_active_session(None).await;
                 conn.close(0u32.into(), b"upload-resp-failed");
@@ -558,6 +604,7 @@ pub async fn send_files(
 
         if !res.status().is_success() {
             let msg = format!("Upload failed ({}) for '{}'", res.status(), local.name);
+            log::error!("{msg}");
             emit_error(&app, total_files, total_sent, total_bytes, &msg);
             state.set_active_session(None).await;
             conn.close(0u32.into(), b"upload-status-error");
@@ -565,8 +612,14 @@ pub async fn send_files(
             return Err(msg);
         }
 
+        log::info!("Uploaded '{}' ({} bytes)", local.name, local.size);
         completed_files += 1;
     }
+
+    let elapsed_ms = transfer_started.elapsed().as_millis();
+    log::info!(
+        "Upload session {session_id} completed: {completed_files} file(s), {total_bytes} bytes in {elapsed_ms} ms"
+    );
 
     state.set_active_session(None).await;
     conn.close(0u32.into(), b"done");
@@ -591,6 +644,7 @@ pub async fn send_files(
 
 #[tauri::command]
 pub async fn cancel_transfer(state: State<'_, TransferState>) -> Result<(), String> {
+    log::info!("Transfer cancellation requested by user");
     state.canceled.store(true, Ordering::SeqCst);
 
     let session = state.active_session.lock().await.clone();

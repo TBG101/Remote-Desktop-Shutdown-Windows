@@ -142,6 +142,7 @@ export interface AppSettings {
   allowRemoteInput: boolean;
   allowRemotePower: boolean;
   deviceName: string | null;
+  verboseLogging: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -160,6 +161,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   allowRemoteInput: true,
   allowRemotePower: true,
   deviceName: null,
+  verboseLogging: false,
 };
 
 export interface RuntimeInfo {
@@ -170,4 +172,12 @@ export interface RuntimeInfo {
   defaultDownloadDir: string;
   defaultDeviceName: string;
   fingerprint: string;
+}
+
+export interface LogSnapshot {
+  logDir: string;
+  activeFile: string | null;
+  lines: string[];
+  totalBytes: number;
+  truncated: boolean;
 }
