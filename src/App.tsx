@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { TwinLinkHost } from "./api/types";
 import { SettingsProvider } from "./context/SettingsContext";
+import { UpdateProvider } from "./context/UpdateContext";
 import { DeviceScreen } from "./screens/DeviceScreen";
 import { DownloadHistoryScreen } from "./screens/DownloadHistoryScreen";
 import { HomeScreen } from "./screens/HomeScreen";
@@ -15,7 +16,8 @@ export function App() {
 
   return (
     <SettingsProvider>
-      <div className="relative h-full w-full bg-bg">
+      <UpdateProvider>
+        <div className="relative h-full w-full bg-bg">
         <HomeScreen
           isVisible={!selectedHost && activeOverlay === null}
           onSelectHost={(host) => {
@@ -44,7 +46,8 @@ export function App() {
             onBack={() => setSelectedHost(null)}
           />
         )}
-      </div>
+        </div>
+      </UpdateProvider>
     </SettingsProvider>
   );
 }

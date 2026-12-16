@@ -10,6 +10,7 @@ import { DeviceCard } from "../components/home/DeviceCard";
 import { DiscoveryError } from "../components/home/DiscoveryError";
 import { HomeHeader } from "../components/home/HomeHeader";
 import { SearchingState } from "../components/home/SearchingState";
+import { UpdateBanner } from "../components/home/UpdateBanner";
 import { logger } from "../utils/logger";
 
 interface HomeScreenProps {
@@ -88,6 +89,7 @@ export function HomeScreen({
           onOpenHistory={onOpenHistory}
           onOpenSettings={onOpenSettings}
         />
+        <UpdateBanner />
         <main className="flex flex-1 flex-col">
           {hasError ? (
             <DiscoveryError onRetry={handleRescan} />

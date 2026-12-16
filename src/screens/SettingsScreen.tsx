@@ -3,8 +3,10 @@ import {
   Check,
   ChevronLeft,
   Copy,
+  Download,
   FileText,
   FolderOpen,
+  RefreshCw,
   RotateCcw,
   Trash2,
 } from "lucide-react";
@@ -21,6 +23,8 @@ import {
   SettingsToggleRow,
 } from "../components/settings/SettingsControls";
 import { useSettings } from "../context/SettingsContext";
+import { useUpdater } from "../context/UpdateContext";
+import { formatBytes } from "../utils/format";
 
 interface SettingsScreenProps {
   onBack: () => void;
@@ -43,6 +47,16 @@ export function SettingsScreen({
     patchSettings,
     resetSettings,
   } = useSettings();
+
+  const {
+    status: updateStatus,
+    availableUpdate,
+    progress: updateProgress,
+    error: updateError,
+    isBusy: isUpdatingBusy,
+    checkForUpdate,
+    installUpdate,
+  } = useUpdater();
 
   const isDesktop = runtimeInfo?.isDesktop ?? true;
 
@@ -122,6 +136,60 @@ export function SettingsScreen({
   const displayError = actionError ?? error;
   const effectiveDownloadDir =
     settings.downloadDir ?? runtimeInfo?.defaultDownloadDir ?? "Default folder";
+
+  const isDev = Boolean(runtimeInfo?.isDev);
+  const currentVersion = runtimeInfo?.appVersion ?? "2.0.0";
+
+  let updateSubtitle = `Current version v${currentVersion}`;
+  let updateButtonLabel = "Check";
+  let updateAction: () => void = () => void checkForUpdate({ silent: false });
+  let showDownloadIcon = false;
+
+  if (isDev) {
+    updateSubtitle = `Disabled in development builds (v${currentVersion})`;
+  } else if (updateStatus === "checking") {
+    updateSubtitle = "Checking for updates...";
+    updateButtonLabel = "Checking";
+  } else if (updateStatus === "downloading") {
+    const total = updateProgress?.totalBytes ?? availableUpdate?.downloadSize;
+    const downloaded = updateProgress?.downloadedBytes ?? 0;
+    if (total && total > 0) {
+      const pct = Math.min(100, Math.round((downloaded / total) * 100));
+      updateSubtitle = `Downloading v${availableUpdate?.version ?? ""} (${pct}% · ${formatBytes(downloaded)} / ${formatBytes(total)})`;
+    } else {
+      updateSubtitle = `Downloading v${availableUpdate?.version ?? ""}...`;
+    }
+    updateButtonLabel = "Downloading";
+  } else if (updateStatus === "verifying") {
+    updateSubtitle = "Verifying package integrity...";
+    updateButtonLabel = "Verifying";
+  } else if (updateStatus === "installing") {
+    updateSubtitle = "Installing update...";
+    updateButtonLabel = "Installing";
+  } else if (updateStatus === "permissionRequired") {
+    updateSubtitle =
+      updateError ??
+      'Permission needed — allow "Install unknown apps" and tap Install';
+    updateButtonLabel = "Install";
+    updateAction = () => void installUpdate();
+    showDownloadIcon = true;
+  } else if (updateStatus === "available" && availableUpdate) {
+    updateSubtitle = availableUpdate.downloadSize
+      ? `Version ${availableUpdate.version} available (${formatBytes(availableUpdate.downloadSize)})`
+      : `Version ${availableUpdate.version} available`;
+    updateButtonLabel = "Update";
+    updateAction = () => void installUpdate();
+    showDownloadIcon = true;
+  } else if (updateStatus === "upToDate") {
+    updateSubtitle = `You're up to date (v${currentVersion})`;
+  } else if (updateStatus === "error") {
+    updateSubtitle = updateError ?? "Update check failed";
+    if (availableUpdate) {
+      updateButtonLabel = "Retry";
+      updateAction = () => void installUpdate();
+      showDownloadIcon = true;
+    }
+  }
 
   return (
     <div className="animate-screen-in absolute inset-0 z-10 flex flex-col overflow-x-hidden overflow-y-auto bg-bg pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]">
@@ -458,6 +526,47 @@ export function SettingsScreen({
                       <span>View</span>
                     </button>
                   </>
+                }
+              />
+            </SettingsSection>
+
+            <SettingsSection title="Updates">
+              <SettingsToggleRow
+                title="Check for updates automatically"
+                description={
+                  isDev
+                    ? "Disabled in development builds"
+                    : "Check GitHub Releases when TwinLink launches"
+                }
+                checked={isDev ? false : settings.autoCheckUpdates}
+                disabled={isDev}
+                onChange={(autoCheckUpdates) =>
+                  void patchSettings({ autoCheckUpdates })
+                }
+              />
+              <SettingsActionRow
+                title="Software update"
+                subtitle={updateSubtitle}
+                actions={
+                  <button
+                    type="button"
+                    disabled={isDev || isUpdatingBusy}
+                    onClick={updateAction}
+                    className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-50 ${
+                      showDownloadIcon
+                        ? "bg-primary text-bg hover:opacity-90"
+                        : "bg-surface-high text-text-primary hover:bg-[#2b2b31]"
+                    }`}
+                  >
+                    {isUpdatingBusy ? (
+                      <RefreshCw size={14} className="animate-spin" />
+                    ) : showDownloadIcon ? (
+                      <Download size={14} />
+                    ) : (
+                      <RefreshCw size={14} />
+                    )}
+                    <span>{updateButtonLabel}</span>
+                  </button>
                 }
               />
             </SettingsSection>

@@ -37,6 +37,7 @@ pub struct AppSettings {
     pub allow_remote_power: bool,
     pub device_name: Option<String>,
     pub verbose_logging: bool,
+    pub auto_check_updates: bool,
 }
 
 impl Default for AppSettings {
@@ -58,6 +59,7 @@ impl Default for AppSettings {
             allow_remote_power: true,
             device_name: None,
             verbose_logging: false,
+            auto_check_updates: true,
         }
     }
 }
@@ -242,6 +244,7 @@ mod tests {
             allow_remote_power: false,
             device_name: Some("Living Room PC".to_string()),
             verbose_logging: true,
+            auto_check_updates: false,
         };
 
         let saved = store
@@ -280,6 +283,7 @@ mod tests {
         assert!(loaded.discoverable);
         assert!(loaded.launch_at_startup);
         assert!(!loaded.verbose_logging);
+        assert!(loaded.auto_check_updates);
 
         let _ = fs::remove_dir_all(&dir);
     }

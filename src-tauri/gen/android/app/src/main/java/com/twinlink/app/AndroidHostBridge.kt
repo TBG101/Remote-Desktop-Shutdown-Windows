@@ -2,14 +2,17 @@ package com.twinlink.app
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Log
 import android.webkit.MimeTypeMap
 import androidx.annotation.RequiresApi
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -17,6 +20,46 @@ import java.io.FileOutputStream
 object AndroidHostBridge {
     private const val TAG = "AndroidHostBridge"
     private const val SUBFOLDER = "TwinLink"
+
+    @JvmStatic
+    fun installApk(context: Context, apkFilePath: String): String {
+        val appContext = context.applicationContext ?: context
+        val apkFile = File(apkFilePath)
+        if (!apkFile.isFile) {
+            Log.w(TAG, "APK file does not exist: $apkFilePath")
+            return "error:APK file not found"
+        }
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !appContext.packageManager.canRequestPackageInstalls()
+            ) {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${appContext.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(settingsIntent)
+                return "permission_required"
+            }
+
+            val apkUri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(installIntent)
+            "launched"
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to launch APK installer for '$apkFilePath'", e)
+            "error:${e.message ?: e.javaClass.simpleName}"
+        }
+    }
 
     @JvmStatic
     fun saveToPublicDownloads(

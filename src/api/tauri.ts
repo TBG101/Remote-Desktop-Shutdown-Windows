@@ -13,6 +13,9 @@ import type {
   RemoteKey,
   RuntimeInfo,
   TransferProgress,
+  UpdateCheckResult,
+  UpdateProgressEvent,
+  InstallUpdateOutcome,
   VolumeAction,
 } from "./types";
 
@@ -199,4 +202,20 @@ export function clearLogs(): Promise<void> {
 
 export function openLogFolder(): Promise<void> {
   return invoke("open_log_folder");
+}
+
+export function checkForUpdate(): Promise<UpdateCheckResult> {
+  return invoke("check_for_update");
+}
+
+export function installUpdate(): Promise<InstallUpdateOutcome> {
+  return invoke("install_update");
+}
+
+export function onUpdateProgress(
+  handler: (event: UpdateProgressEvent) => void
+): Promise<UnlistenFn> {
+  return listen<UpdateProgressEvent>("update-progress", (event) => {
+    handler(event.payload);
+  });
 }

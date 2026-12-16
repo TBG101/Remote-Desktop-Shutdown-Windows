@@ -143,6 +143,7 @@ export interface AppSettings {
   allowRemotePower: boolean;
   deviceName: string | null;
   verboseLogging: boolean;
+  autoCheckUpdates: boolean;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -162,6 +163,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   allowRemotePower: true,
   deviceName: null,
   verboseLogging: false,
+  autoCheckUpdates: true,
 };
 
 export interface RuntimeInfo {
@@ -181,3 +183,41 @@ export interface LogSnapshot {
   totalBytes: number;
   truncated: boolean;
 }
+
+export type UpdateCheckResult =
+  | {
+      status: "available";
+      version: string;
+      currentVersion: string;
+      notes?: string | null;
+      pubDate?: string | null;
+      downloadSize?: number | null;
+    }
+  | {
+      status: "upToDate";
+      currentVersion: string;
+    }
+  | {
+      status: "disabledInDev";
+      currentVersion: string;
+    };
+
+export type UpdateProgressPhase =
+  | "downloading"
+  | "verifying"
+  | "installing"
+  | "permissionRequired"
+  | "completed"
+  | "error";
+
+export interface UpdateProgressEvent {
+  phase: UpdateProgressPhase;
+  downloadedBytes: number;
+  totalBytes?: number | null;
+  message?: string | null;
+}
+
+export type InstallUpdateOutcome =
+  | { outcome: "restarting" }
+  | { outcome: "installerLaunched" }
+  | { outcome: "permissionRequired" };
